@@ -1,0 +1,163 @@
+import path from 'node:path';
+import fs from 'node:fs';
+import express from 'express';
+import helmet from 'helmet';
+import compression from 'compression';
+import cookieParser from 'cookie-parser';
+import { ROOT } from './config.js';
+import { HttpError } from './util.js';
+import { csrfGuard, limiter } from './security.js';
+import { createSessions } from './auth.js';
+import { createMailer } from './mailer.js';
+import { createAudit } from './audit.js';
+import { createHub } from './hub.js';
+import { getSettings } from './settings.js';
+import { authRoutes } from './routes/auth.js';
+import { userRoutes } from './routes/users.js';
+import { conversationRoutes } from './routes/conversations.js';
+import { reportRoutes } from './routes/reports.js';
+import { adminRoutes } from './routes/admin.js';
+
+function parseTrustProxy(v) {
+  if (v === 'true') return true;
+  if (v === 'false' || v === '' || v == null) return false;
+  if (/^\d+$/.test(String(v))) return Number(v);
+  return v;
+}
+
+export async function createApp({ db, cfg }) {
+  const app = express();
+  const publicDir = path.join(ROOT, 'public');
+  const sessions = createSessions({ db, cfg });
+  const mailer = createMailer(cfg);
+  const audit = createAudit(db);
+  const hub = createHub({ db, cfg, sessions });
+  const ctx = { db, cfg, mailer, sessions, audit, hub };
+
+  app.disable('x-powered-by');
+  app.set('trust proxy', parseTrustProxy(cfg.trustProxy));
+
+  const turnstile = cfg.turnstileSiteKey ? ['https://challenges.cloudflare.com'] : [];
+  // WebSocket на тот же хост; явные ws:/wss: нужны старым Safari, где 'self' не покрывает WebSocket
+  const wsSrc = cfg.isProd ? ['wss:'] : ['ws:', 'wss:'];
+  app.use(compression());
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        useDefaults: false,
+        directives: {
+          'default-src': ["'self'"],
+          'script-src': ["'self'", ...turnstile],
+          'style-src': ["'self'"],
+          'img-src': ["'self'", 'data:', 'blob:'],
+          'media-src': ["'self'", 'blob:'],
+          'font-src': ["'self'"],
+          'connect-src': ["'self'", ...wsSrc, ...turnstile],
+          'frame-src': turnstile.length ? turnstile : ["'none'"],
+          'object-src': ["'none'"],
+          'base-uri': ["'self'"],
+          'form-action': ["'self'"],
+          'frame-ancestors': ["'none'"],
+          ...(cfg.isProd ? { 'upgrade-insecure-requests': [] } : {}),
+        },
+      },
+      referrerPolicy: { policy: 'no-referrer' },
+      crossOriginEmbedderPolicy: false,
+      // Камера и микрофон нужны только нашему сайту (звонки)
+      permissionsPolicy: undefined,
+      hsts: cfg.isProd ? { maxAge: 15552000, includeSubDomains: true } : false,
+    })
+  );
+  app.use((req, res, next) => {
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=()');
+    next();
+  });
+
+  app.get('/healthz', async (req, res) => {
+    try {
+      await db.get('SELECT 1 AS ok');
+      res.json({ ok: true });
+    } catch {
+      res.status(503).json({ ok: false });
+    }
+  });
+
+  app.use(
+    express.static(publicDir, {
+      index: false,
+      setHeaders: (res, file) => {
+        res.setHeader('Cache-Control', /\.(svg|png|ico|jpg|webp|woff2?)$/.test(file) ? 'public, max-age=86400' : 'no-cache');
+      },
+    })
+  );
+
+  // ---------- API ----------
+  const api = express.Router();
+  api.use((req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+  api.use(limiter(cfg.limits.api));
+  api.use(cookieParser());
+  // Сообщения содержат конверты для каждого участника — им нужен больший лимит JSON
+  api.use('/conversations/:id/messages', express.json({ limit: '6mb' }));
+  api.use(express.json({ limit: '300kb' }));
+  api.use(csrfGuard(cfg));
+  api.use(sessions.attach);
+
+  api.get('/config', async (req, res) => {
+    const s = await getSettings(db);
+    const ice = [];
+    if (cfg.ice.stun.length) ice.push({ urls: cfg.ice.stun });
+    if (cfg.ice.turnUrls.length && cfg.ice.turnUsername) {
+      ice.push({ urls: cfg.ice.turnUrls, username: cfg.ice.turnUsername, credential: cfg.ice.turnCredential });
+    }
+    res.json({
+      siteName: cfg.siteName,
+      turnstileSiteKey: cfg.turnstileSiteKey || null,
+      mailEnabled: cfg.mailEnabled,
+      requireEmailVerification: cfg.requireEmailVerification,
+      registrationEnabled: s.registration_enabled === '1',
+      announcement: s.announcement,
+      maxUploadBytes: cfg.maxUploadMb * 1024 * 1024,
+      iceServers: ice,
+      hasTurn: cfg.ice.turnUrls.length > 0,
+    });
+  });
+  api.use('/auth', authRoutes(ctx));
+  api.use('/admin', adminRoutes(ctx));
+  api.use('/', userRoutes(ctx));
+  api.use('/', conversationRoutes(ctx));
+  api.use('/', reportRoutes(ctx));
+  api.use((req, res) => res.status(404).json({ error: 'Не найдено.' }));
+  app.use('/api', api);
+
+  // Одностраничное приложение: любой не-API GET отдаёт index.html (ссылки из писем и т.п.)
+  const indexFile = path.join(publicDir, 'index.html');
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api/') || req.path === '/ws' || path.extname(req.path)) return next();
+    if (!fs.existsSync(indexFile)) return next();
+    res.set('Cache-Control', 'no-cache');
+    res.sendFile(indexFile);
+  });
+  app.use((req, res) => res.status(404).type('text/plain').send('Not found'));
+
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, req, res, next) => {
+    if (res.headersSent) return next(err);
+    const isApi = req.path.startsWith('/api/');
+    const send = (status, message, extra = {}) =>
+      isApi ? res.status(status).json({ error: message, ...extra }) : res.status(status).type('text/plain').send(message);
+    if (err.type === 'entity.parse.failed') return send(400, 'Некорректные данные запроса.');
+    if (err.type === 'entity.too.large') return send(413, 'Слишком большой запрос.');
+    if (err instanceof HttpError) return send(err.status, err.message, { field: err.field, code: err.code, ...(err.extra || {}) });
+    console.error(`[error] ${req.method} ${req.path}:`, err);
+    return send(500, 'Внутренняя ошибка сервера. Попробуйте позже.');
+  });
+
+  app.locals.sessions = sessions;
+  app.locals.hub = hub;
+  app.locals.mailer = mailer;
+  app.locals.ctx = ctx;
+  return app;
+}
