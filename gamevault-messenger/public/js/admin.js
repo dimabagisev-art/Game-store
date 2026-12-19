@@ -105,7 +105,7 @@ async function openUser(id, onChange) {
     const r = await A.get(`/admin/users/${id}`);
     const u = r.user;
     const reload = async () => { await draw(); onChange?.(); };
-    const act = (fn, ok) => async () => { try { await fn(); if (ok) toast(ok); await reload(); } catch (e) { errToast(e); } };
+    const act = (fn, ok) => async () => { try { await fn(); if (ok) toast(ok); if (body.isConnected) await reload(); } catch (e) { errToast(e); } };
     clear(body);
     body.append(
       h('div', null, h('div', { style: 'font-size:1.2em;font-weight:700', text: u.displayName }), h('div', { class: 'hint', text: `ID ${u.id} · @${u.username}${u.email ? ' · ' + u.email : ''}` })),
@@ -133,7 +133,7 @@ async function openUser(id, onChange) {
     const row = h('div', { class: 'row', style: 'flex-wrap:wrap' });
     if (can(S.me, 'users.sessions_kill') && u.id !== S.me.id) row.append(h('button', { class: 'btn small sec', onclick: act(async () => { if (await confirmBox(t('Завершить все сеансы?'), t('Пользователь будет разлогинен на всех устройствах.'), { ok: t('Завершить') })) await A.post(`/admin/users/${id}/logout-all`); }, '') }, t('Завершить все сеансы')));
     if (can(S.me, 'settings.manage')) row.append(h('button', { class: 'btn small sec', onclick: async () => { try { const l = await A.post(`/admin/users/${id}/reset-link`); modal({ title: t('Ссылка для сброса пароля'), body: h('div', { class: 'stack' }, h('p', { class: 'hint', text: t('Действует {n} мин. Передайте пользователю по защищённому каналу.', { n: l.expiresInMinutes }) }), h('input', { readOnly: true, value: l.link, onfocus: (e) => e.target.select() })), actions: [{ label: t('Закрыть'), kind: 'sec' }] }); } catch (e) { errToast(e); } } }, t('Ссылка сброса пароля')));
-    if (can(S.me, 'users.block') && u.id !== S.me.id && u.role !== 'owner') row.append(h('button', { class: 'btn small danger', onclick: act(async () => { const ra = await reauthBox(t('Удалить аккаунт?'), t('Аккаунт будет удалён без возможности восстановления.'), { danger: true, ok: t('Удалить'), reason: true }); if (ra) { await A.del(`/admin/users/${id}`, ra); m.close(); } }, '') }, t('Удалить аккаунт')));
+    if (can(S.me, 'users.block') && u.id !== S.me.id && u.role !== 'owner') row.append(h('button', { class: 'btn small danger', onclick: act(async () => { const ra = await reauthBox(t('Удалить аккаунт?'), t('Аккаунт будет удалён без возможности восстановления.'), { danger: true, ok: t('Удалить'), reason: true }); if (ra) { await A.del(`/admin/users/${id}`, ra); m.close(); onChange?.(); } }, '') }, t('Удалить аккаунт')));
     if (can(S.me, 'roles.assign') && u.id !== S.me.id && u.role !== 'owner') {
       const rs = sel(['administrator', 'moderator', 'support', 'observer', 'user'].map((x) => [x, roleLabel(x)]), u.role);
       row.append(rs, h('button', { class: 'btn small', onclick: act(async () => { const ra = await reauthBox(t('Изменить роль?'), `${t('Новая роль')}: ${roleLabel(rs.value)}`); if (ra) { await A.post(`/admin/users/${id}/role`, { role: rs.value, password: ra.password }); toast(t('Роль изменена')); } }, '') }, t('Назначить роль')));
@@ -358,7 +358,11 @@ async function viewErrorCodes(pane) {
     ['SIGNALING_ERROR', 'Ошибка сигнализации', 'Проверить WebSocket'],
     ['ICE_CONNECTION_FAILED', 'Ошибка WebRTC', 'Проверить сеть и TURN'],
     ['CALL_TIMEOUT', 'Время ожидания истекло', 'Проверить доступность собеседника'],
-    ['CALL_REJECTED', 'Вызов отклонён', 'Не является сбоем сервера']
+    ['CALL_REJECTED', 'Вызов отклонён', 'Не является сбоем сервера'],
+    ['UNSUPPORTED_BROWSER', 'Браузер не поддерживает звонки', 'Использовать актуальный браузер и HTTPS'],
+    ['MEDIA_ERROR', 'Ошибка доступа к медиоустройству', 'Проверить устройство и разрешения'],
+    ['MIC_NOT_WORKING', 'Микрофон не работает', 'Проверить настройки устройства'],
+    ['offline', 'Нет соединения с сервером', 'Проверить сеть']
   ];
   const search = h('input', {type:'search', placeholder:t('Поиск по коду или описанию'), 'aria-label':t('Поиск по коду или описанию')});
   const list = h('div', {class:'stack'});
