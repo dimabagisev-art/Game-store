@@ -47,7 +47,7 @@ export function openAdmin() {
   const me = S.me;
   const tabs = [
     can(me, 'stats.view') && ['dash', t('Главная')], can(me, 'stats.view') && ['stats', t('Статистика')], can(me, 'users.view') && ['users', t('Пользователи')], can(me, 'reports.view') && ['reports', t('Жалобы')],
-    can(me, 'news.manage') && ['news', t('Новости')], can(me, 'roles.assign') && ['roles', t('Роли и права')], can(me, 'economy.view') && ['economy', t('Экономика')], can(me, 'gifts.manage') && ['gifts', t('Подарки')], can(me, 'audit.view') && ['audit', t('Журнал действий')], can(me, 'logs.view') && ['logs', t('События')], can(me, 'monitor.view') && ['callmon', t('Звонки')], can(me, 'monitor.view') && ['sys', t('Система')], can(me, 'alerts.view') && ['alerts', t('Оповещения')], can(me, 'settings.manage') && ['settings', t('Настройки')],
+    can(me, 'news.manage') && ['news', t('Новости')], can(me, 'roles.assign') && ['roles', t('Роли и права')], can(me, 'economy.view') && ['economy', t('Экономика')], can(me, 'gifts.manage') && ['gifts', t('Подарки')], can(me, 'audit.view') && ['audit', t('Журнал действий')], can(me, 'logs.view') && ['logs', t('События')], can(me, 'logs.view') && ['errors', t('Коды ошибок')], can(me, 'monitor.view') && ['callmon', t('Звонки')], can(me, 'monitor.view') && ['sys', t('Система')], can(me, 'alerts.view') && ['alerts', t('Оповещения')], can(me, 'settings.manage') && ['settings', t('Настройки')],
     can(me, 'gvam.view') && ['gvam', 'GVAM'], can(me, 'nft.manage') && ['studio', t('Студия')], can(me, 'users.view') && ['verify', t('Верификации')], can(me, 'support.reply') && ['support', t('Поддержка')], me.role === 'owner' && ['owner', t('Владелец')],
   ].filter(Boolean);
   if (!tabs.length) return toast(t('Недостаточно прав.'), { error: true });
@@ -56,8 +56,8 @@ export function openAdmin() {
   const pane = h('div', { class: 'stack', style: 'min-height:300px' });
   const m = modal({ title: `${t('Админ-панель')} · ${roleLabel(me.role)}`, body: h('div', null, bar, pane), wide: true, actions: [{ label: t('Закрыть'), kind: 'sec' }] });
   m.el.classList.add('adminbox');
-  const views = { dash: viewDashboard, logs: viewLogs, callmon: viewCallMon, sys: viewSystem, alerts: viewAlerts, stats: viewStats, users: viewUsers, reports: viewReports, news: viewNews, economy: viewEconomy, gifts: viewGifts, roles: viewRoles, audit: viewAudit, settings: viewSettings, gvam: viewGvam, studio: viewStudio, verify: viewVerify, support: viewSupport, owner: viewOwner };
-  const show = (k) => { tab = k; tabBtns(bar, tabs, tab, show); clear(pane); views[k](pane).catch(errToast); };
+  const views = { dash: viewDashboard, errors: viewErrorCodes, logs: viewLogs, callmon: viewCallMon, sys: viewSystem, alerts: viewAlerts, stats: viewStats, users: viewUsers, reports: viewReports, news: viewNews, economy: viewEconomy, gifts: viewGifts, roles: viewRoles, audit: viewAudit, settings: viewSettings, gvam: viewGvam, studio: viewStudio, verify: viewVerify, support: viewSupport, owner: viewOwner };
+  const show = (k) => { tab = k; tabBtns(bar, tabs, tab, show); clear(pane); const target = h('div', {class:'stack'}); pane.append(target); views[k](target).catch(e => { if (!target.isConnected) return; clear(target).append(h('div', {class:'notice',text:t('Не удалось загрузить раздел')}), h('button',{class:'btn sec',onclick:()=>show(k)},t('Повторить'))); errToast(e); }); };
   show(tab);
 }
 
@@ -105,7 +105,7 @@ async function openUser(id, onChange) {
     const r = await A.get(`/admin/users/${id}`);
     const u = r.user;
     const reload = async () => { await draw(); onChange?.(); };
-    const act = (fn, ok) => async () => { try { await fn(); if (ok) toast(ok); await reload(); } catch (e) { errToast(e); } };
+    const act = (fn, ok) => async () => { try { await fn(); if (ok) toast(ok); if (body.isConnected) await reload(); } catch (e) { errToast(e); } };
     clear(body);
     body.append(
       h('div', null, h('div', { style: 'font-size:1.2em;font-weight:700', text: u.displayName }), h('div', { class: 'hint', text: `ID ${u.id} · @${u.username}${u.email ? ' · ' + u.email : ''}` })),
@@ -133,7 +133,7 @@ async function openUser(id, onChange) {
     const row = h('div', { class: 'row', style: 'flex-wrap:wrap' });
     if (can(S.me, 'users.sessions_kill') && u.id !== S.me.id) row.append(h('button', { class: 'btn small sec', onclick: act(async () => { if (await confirmBox(t('Завершить все сеансы?'), t('Пользователь будет разлогинен на всех устройствах.'), { ok: t('Завершить') })) await A.post(`/admin/users/${id}/logout-all`); }, '') }, t('Завершить все сеансы')));
     if (can(S.me, 'settings.manage')) row.append(h('button', { class: 'btn small sec', onclick: async () => { try { const l = await A.post(`/admin/users/${id}/reset-link`); modal({ title: t('Ссылка для сброса пароля'), body: h('div', { class: 'stack' }, h('p', { class: 'hint', text: t('Действует {n} мин. Передайте пользователю по защищённому каналу.', { n: l.expiresInMinutes }) }), h('input', { readOnly: true, value: l.link, onfocus: (e) => e.target.select() })), actions: [{ label: t('Закрыть'), kind: 'sec' }] }); } catch (e) { errToast(e); } } }, t('Ссылка сброса пароля')));
-    if (can(S.me, 'users.block') && u.id !== S.me.id && u.role !== 'owner') row.append(h('button', { class: 'btn small danger', onclick: act(async () => { const ra = await reauthBox(t('Удалить аккаунт?'), t('Аккаунт будет удалён без возможности восстановления.'), { danger: true, ok: t('Удалить'), reason: true }); if (ra) { await A.del(`/admin/users/${id}`, ra); m.close(); } }, '') }, t('Удалить аккаунт')));
+    if (can(S.me, 'users.block') && u.id !== S.me.id && u.role !== 'owner') row.append(h('button', { class: 'btn small danger', onclick: act(async () => { const ra = await reauthBox(t('Удалить аккаунт?'), t('Аккаунт будет удалён без возможности восстановления.'), { danger: true, ok: t('Удалить'), reason: true }); if (ra) { await A.del(`/admin/users/${id}`, ra); m.close(); onChange?.(); } }, '') }, t('Удалить аккаунт')));
     if (can(S.me, 'roles.assign') && u.id !== S.me.id && u.role !== 'owner') {
       const rs = sel(['administrator', 'moderator', 'support', 'observer', 'user'].map((x) => [x, roleLabel(x)]), u.role);
       row.append(rs, h('button', { class: 'btn small', onclick: act(async () => { const ra = await reauthBox(t('Изменить роль?'), `${t('Новая роль')}: ${roleLabel(rs.value)}`); if (ra) { await A.post(`/admin/users/${id}/role`, { role: rs.value, password: ra.password }); toast(t('Роль изменена')); } }, '') }, t('Назначить роль')));
@@ -338,4 +338,41 @@ async function viewSettings(pane) {
     h('div', { class: 'hint', text: t('Эти данные показываются пользователям в политике конфиденциальности: кто оператор данных и куда писать по вопросам персональных данных и жалобам.') }),
     field(t('Контактный e-mail'), mail), field(t('Оператор данных'), oper),
     h('button', { class: 'btn', onclick: async () => { try { await A.put('/admin/settings', { registration_enabled: reg.value, announcement: ann.value, contact_email: mail.value, operator_name: oper.value }); toast(t('Сохранено')); } catch (e) { errToast(e); } } }, t('Сохранить')));
+}
+
+async function viewErrorCodes(pane) {
+  const codes = [
+    ['400', 'Некорректный запрос', 'Проверить введённые данные'],
+    ['401', 'Требуется авторизация', 'Войти повторно'],
+    ['403', 'Доступ запрещён', 'Проверить права и повторную авторизацию'],
+    ['404', 'Объект не найден', 'Обновить список'],
+    ['409', 'Конфликт состояния', 'Обновить данные перед повтором'],
+    ['429', 'Слишком много запросов', 'Подождать перед повтором'],
+    ['500', 'Ошибка сервера', 'Проверить системный журнал'],
+    ['503', 'Сервис недоступен', 'Проверить сервер и базу данных'],
+    ['MIC_PERMISSION_DENIED', 'Нет доступа к микрофону', 'Проверить разрешения браузера'],
+    ['CAMERA_PERMISSION_DENIED', 'Нет доступа к камере', 'Проверить разрешения браузера'],
+    ['DEVICE_NOT_FOUND', 'Устройство не найдено', 'Проверить подключение устройства'],
+    ['DEVICE_BUSY', 'Устройство занято', 'Закрыть другие приложения'],
+    ['NETWORK_ERROR', 'Ошибка сети', 'Проверить подключение'],
+    ['SIGNALING_ERROR', 'Ошибка сигнализации', 'Проверить WebSocket'],
+    ['ICE_CONNECTION_FAILED', 'Ошибка WebRTC', 'Проверить сеть и TURN'],
+    ['CALL_TIMEOUT', 'Время ожидания истекло', 'Проверить доступность собеседника'],
+    ['CALL_REJECTED', 'Вызов отклонён', 'Не является сбоем сервера'],
+    ['UNSUPPORTED_BROWSER', 'Браузер не поддерживает звонки', 'Использовать актуальный браузер и HTTPS'],
+    ['MEDIA_ERROR', 'Ошибка доступа к медиоустройству', 'Проверить устройство и разрешения'],
+    ['MIC_NOT_WORKING', 'Микрофон не работает', 'Проверить настройки устройства'],
+    ['offline', 'Нет соединения с сервером', 'Проверить сеть']
+  ];
+  const search = h('input', {type:'search', placeholder:t('Поиск по коду или описанию'), 'aria-label':t('Поиск по коду или описанию')});
+  const list = h('div', {class:'stack'});
+  const draw = () => {
+    const q = search.value.trim().toLowerCase();
+    const rows = codes.filter(r => [r[0], ...r.slice(1).map(x=>t(x))].join(' ').toLowerCase().includes(q));
+    clear(list).append(...rows.map(([code, meaning, fix]) => h('div', {class:'setrow', style:'overflow-wrap:anywhere;align-items:flex-start'}, h('div', null, h('b', {text:code}), h('div', {text:t(meaning)}), h('div', {class:'hint',text:t(fix)})))));
+    if (!rows.length) list.append(h('div', {class:'empty',text:t('Ничего не найдено')}));
+  };
+  search.addEventListener('input', draw);
+  pane.append(h('h3',{text:t('Коды ошибок')}), search, list);
+  draw();
 }
