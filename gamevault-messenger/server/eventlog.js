@@ -27,12 +27,13 @@ const IP_TYPES = /^(login|logout|register|auth|password|recovery|session|unautho
 
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const SECRET_RE = /(authorization|bearer|password|passwd|pin|token|secret|cookie|private[_ -]?key|credential|session)\s*[:=]\s*\S+/gi;
+const AUTH_RE = /\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+\/=-]+/gi;
 const LONG_B64_RE = /[A-Za-z0-9+/_-]{80,}={0,2}/g;
 
 /** Убирает из текста всё, что похоже на секрет, и обрезает длину. */
 export function scrub(v, max = 300) {
   if (v == null) return null;
-  const s = (typeof v === 'string' ? v : JSON.stringify(v)).replace(SECRET_RE, '$1=[скрыто]').replace(LONG_B64_RE, '[данные скрыты]');
+  const s = (typeof v === 'string' ? v : JSON.stringify(v)).replace(AUTH_RE, '[скрыто]').replace(SECRET_RE, '$1=[скрыто]').replace(LONG_B64_RE, '[данные скрыты]');
   return s.slice(0, max);
 }
 
@@ -137,7 +138,7 @@ export function createEventLog({ db, cfg = {} }) {
   /** Постраничный список (keyset по id — без OFFSET, работает быстро на большом журнале). */
   async function query(f, { limit = 50, withIp = false } = {}) {
     await chain.catch(() => {});
-    const lim = Math.min(Math.max(Number(limit) || 50, 1), 500);
+    const lim = Math.min(Math.max(Math.trunc(Number(limit) || 50), 1), 500);
     const { sql, p } = where(f);
     const rows = await db.all(`SELECT * FROM event_log ${sql} ORDER BY id DESC LIMIT ?`, [...p, lim + 1]);
     const more = rows.length > lim;
