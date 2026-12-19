@@ -70,6 +70,11 @@ export function createHub({ db, cfg, sessions }) {
     for (const r of rows) await markDelivered(r.cid, userId, r.last_seq);
   }
 
+  // журнал системных событий подключается позже (hub создаётся раньше него)
+  let logger = null;
+  const setLogger = (fn) => { logger = fn; };
+  const wsCount = () => { let n = 0; for (const set of byUser.values()) n += set.size; return n; };
+
   function onClient(type, fn) {
     handlers.set(type, fn);
   }
@@ -83,6 +88,7 @@ export function createHub({ db, cfg, sessions }) {
 
     server.on('upgrade', async (req, socket, head) => {
       const reject = (code, text) => {
+        if (code !== 404) logger?.({ type: 'ws_unauthorized', level: 'warning', result: 'denied', code: String(code), ip: req.socket?.remoteAddress, summary: `WebSocket: отказ ${code}` });
         socket.write(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\n\r\n`);
         socket.destroy();
       };
@@ -147,6 +153,7 @@ export function createHub({ db, cfg, sessions }) {
         await h(ws, msg);
       } catch (e) {
         console.error('[ws] ошибка обработчика', msg.t, e.message);
+        logger?.({ type: 'ws_error', level: 'error', result: 'error', userId: ws.userId, code: String(msg.t).slice(0, 32), summary: e.message });
       }
     });
     ws.on('close', async (code) => {
@@ -220,5 +227,5 @@ export function createHub({ db, cfg, sessions }) {
   const onCloseHook = (fn) => closeHooks.push(fn);
   const setSigGate = (fn) => { sigGate = fn; };
 
-  return { onCloseHook, onConnectHook, onOfflineHook, setSigGate, attach, emit, isOnline, presenceChanged, disconnectUser, disconnectSession, markDelivered, deliverBacklog, onClient, send, close, byUser };
+  return { onCloseHook, onConnectHook, onOfflineHook, setSigGate, attach, emit, isOnline, presenceChanged, disconnectUser, disconnectSession, markDelivered, deliverBacklog, onClient, send, close, byUser, setLogger, wsCount };
 }

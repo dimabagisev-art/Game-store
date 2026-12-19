@@ -503,3 +503,33 @@ body:has(.overlay) #toasts .toast { animation-name: toastDown; }
 .composer textarea:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 @media (prefers-reduced-motion: reduce) { .bubble, .sendbtn { transition: none !important; } }
 @media (max-width: 520px) { .chat-head .enc-btn { display: none; } }
+
+/* ===== 1.4.0 CALLS 2.0 ===== */
+.call .cmic { margin-top: 6px; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.16); color: #fff; font-size: .9em; }
+.call .clvl { display: none; width: 140px; height: 6px; border-radius: 999px; background: rgba(255,255,255,.15); overflow: hidden; margin-top: 10px; --lvl: 0; }
+.call .clvl i { display: block; height: 100%; width: calc(var(--lvl) * 100%); background: linear-gradient(90deg, #4ade80, #22d3ee); transition: width .08s linear; }
+.call[data-phase="active"] .clvl { display: block; } .call.muted .clvl { opacity: .35; }
+.call .cnet { color: #cbd5e1; min-height: 1.2em; margin-top: 6px; } .call .cnet[data-q="good"] { color: #86efac; } .call .cnet[data-q="fair"] { color: #fde68a; } .call .cnet[data-q="poor"] { color: #fca5a5; }
+.call .ctl button.off svg { stroke: #111; }
+.chs .chs-card { display: flex; gap: 14px; align-items: flex-start; padding: 14px; border-radius: 14px; background: var(--bg2); border: 1px solid var(--line, rgba(128,128,128,.25)); min-height: 150px; }
+.chs .chs-n { flex: 0 0 34px; height: 34px; border-radius: 50%; background: var(--accent, #3b82f6); color: #fff; display: grid; place-items: center; font-weight: 700; }
+.chs .chs-b { flex: 1; min-width: 0; } .chs .chs-b h3 { margin: 0 0 6px; display: flex; align-items: center; gap: 6px; } .chs .chs-b p { margin: 0 0 10px; }
+.chs .chs-dots { display: flex; justify-content: center; gap: 6px; } .chs .chs-dots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(128,128,128,.4); } .chs .chs-dots i.on { background: var(--accent, #3b82f6); width: 22px; border-radius: 6px; }
+.chs .chs-res.ok { color: var(--ok, #16a34a); } .chs .chs-res.bad { color: var(--danger, #dc2626); }
+.cha { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: var(--bg, #fff); border: 1px solid rgba(128,128,128,.35); font-size: .9em; max-width: 100%; flex-wrap: wrap; }
+.cha .ico { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.cha-prompt { flex-direction: column; align-items: flex-start; } .cha-r { display: flex; gap: 8px; }
+.cha-b { padding: 4px 12px; border-radius: 8px; border: 1px solid rgba(128,128,128,.4); } .cha-b.ok { background: var(--accent, #3b82f6); color: #fff; border-color: transparent; }
+.cha-blocked { color: var(--danger, #dc2626); } .cha-url { opacity: .7; }
+@media (max-width: 520px) { .chs .chs-card { flex-direction: column; } }
+@media (prefers-reduced-motion: reduce) { .call .clvl i { transition: none; } }
+
+/* ===== 1.4.0 ADMIN PANEL 2.0 ===== */
+.lvl { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .78em; font-weight: 600; background: var(--bg3); color: var(--text); }
+.lvl-warning { background: #fde68a; color: #5b4500; } .lvl-error { background: #fecaca; color: #7f1d1d; } .lvl-critical { background: #dc2626; color: #fff; } .lvl-info { background: #dbeafe; color: #1e3a8a; }
+.pill { display: inline-block; padding: 1px 10px; border-radius: 999px; font-size: .8em; font-weight: 600; } .pill.ok { background: #bbf7d0; color: #14532d; } .pill.bad { background: #fecaca; color: #7f1d1d; }
+.stat.warn { outline: 2px solid #f59e0b; } .stat.bad { outline: 2px solid #dc2626; }
+.alert-row { padding: 10px 12px; border-radius: 12px; background: var(--bg2); border-left: 4px solid #3b82f6; } .alert-row.lvl-b-warning { border-left-color: #f59e0b; } .alert-row.lvl-b-critical { border-left-color: #dc2626; }
+.adminbox .tbl { display: block; overflow-x: auto; max-width: 100%; }
+.adminbox .row input, .adminbox .row select { min-width: 0; max-width: 100%; }
+@media (max-width: 520px) { .adminbox .stats { grid-template-columns: repeat(2, 1fr); } .adminbox .row { flex-wrap: wrap; } }

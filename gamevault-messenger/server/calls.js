@@ -20,7 +20,13 @@ import { isBlockedEither } from './users.js';
  */
 export const CALL_STATUSES = ['completed', 'missed', 'declined', 'cancelled', 'busy', 'failed'];
 
-export function createCalls({ db, hub, cfg = {}, sanctions = null }) {
+/** Коды диагностики (CALLS 2.0). Клиент присылает их в call-failed; пользователю показываются понятные сообщения, а не коды. */
+export const DIAG_CODES = [
+  'MIC_PERMISSION_DENIED', 'CAMERA_PERMISSION_DENIED', 'DEVICE_NOT_FOUND', 'DEVICE_BUSY', 'NETWORK_ERROR', 'SIGNALING_ERROR',
+  'ICE_CONNECTION_FAILED', 'CALL_TIMEOUT', 'CALL_REJECTED', 'UNSUPPORTED_BROWSER', 'MEDIA_ERROR', 'MIC_NOT_WORKING',
+];
+
+export function createCalls({ db, hub, cfg = {}, sanctions = null, events = null }) {
   const opt = {
     ringMs: cfg.calls?.ringMs ?? 45_000,       // сколько звонит вызов
     graceMs: cfg.calls?.graceMs ?? 20_000,     // сколько ждём возврата связи у участника разговора
@@ -59,14 +65,21 @@ export function createCalls({ db, hub, cfg = {}, sanctions = null }) {
   async function record(c, status, reason, { only = null } = {}) {
     const ended = Date.now();
     const duration = c.connectedAt && status === 'completed' ? Math.max(0, Math.round((ended - c.connectedAt) / 1000)) : 0;
+    const connectMs = c.connectedAt && c.answeredAt ? Math.max(0, c.connectedAt - c.answeredAt) : null;
     const row = await db.get(
-      `INSERT INTO call_history (cid, conversation_id, caller_id, callee_id, kind, status, started_at, answered_at, ended_at, duration_sec, end_reason)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (cid) DO NOTHING RETURNING *`,
+      `INSERT INTO call_history (cid, conversation_id, caller_id, callee_id, kind, status, started_at, answered_at, ended_at, duration_sec, end_reason, connect_ms, fail_code)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (cid) DO NOTHING RETURNING *`,
       [c.cid, c.convId, c.callerId, c.calleeId, c.kind, status, new Date(c.startedAt).toISOString(), c.answeredAt ? new Date(c.answeredAt).toISOString() : null,
-        new Date(ended).toISOString(), duration, reason || null]
+        new Date(ended).toISOString(), duration, reason || null, connectMs, c.diag || null]
     );
     if (!row) return null; // уже записан — повторной рассылки не делаем
     const entry = entryShape(row);
+    // Журнал событий: только идентификаторы и коды, ни IP, ни содержимого
+    events?.log({
+      type: 'call_ended', level: status === 'failed' ? 'warning' : 'info', result: status === 'completed' ? 'ok' : status === 'failed' ? 'error' : 'fail',
+      userId: c.callerId, code: c.diag || (status === 'failed' ? String(reason || 'failed').slice(0, 40) : null), refId: c.cid,
+      summary: `${c.kind} ${status}${reason ? ` (${String(reason).slice(0, 30)})` : ''}, ${duration} с`,
+    });
     // callee получает «пропущенный» в колокольчик, если не разговаривал
     if (['missed', 'cancelled', 'busy'].includes(status) && sanctions) {
       try { await sanctions.notice(c.calleeId, 'call_missed', { from: c.callerId, convId: c.convId, kind: c.kind, status, at: entry.startedAt }); } catch (e) { console.error('[calls] notice:', e.message); }
@@ -142,6 +155,7 @@ export function createCalls({ db, hub, cfg = {}, sanctions = null }) {
     byUserCall.set(to, cid);
     setTimer(c, 'ring', opt.ringMs, () => finish(c, 'missed', 'no_answer'));
     setTimer(c, 'max', opt.maxMs, () => finish(c, c.connectedAt ? 'completed' : 'failed', 'max_duration'));
+    events?.log({ type: 'call_created', userId: uid, refId: cid, summary: `${kind} → пользователь ${to}` });
     hub.emit([uid], { t: 'call-ack', cid, convId, to, kind });
     hub.emit([to], { t: 'call-ring', cid, convId, from: uid, kind, at: c.startedAt });
   });
@@ -164,13 +178,20 @@ export function createCalls({ db, hub, cfg = {}, sanctions = null }) {
   hub.onClient('call-reject', async (ws, msg) => {
     const c = mineByCid(ws, msg);
     if (!c || c.calleeId !== ws.userId || c.state !== 'ringing') return;
+    // Вызываемый нажал «Принять», но не смог включить микрофон: для звонящего это не «отклонил», а «не получилось соединиться»
+    if (DIAG_CODES.includes(msg.code)) {
+      c.diag = msg.code;
+      events?.log({ type: 'call_error', level: 'warning', result: 'fail', userId: ws.userId, code: msg.code, refId: c.cid, summary: `Ошибка звонка у вызываемого ${msg.code}` });
+      return finish(c, 'failed', 'callee_media_error');
+    }
     await finish(c, 'declined', 'declined');
   });
 
   hub.onClient('call-cancel', async (ws, msg) => {
     const c = mineByCid(ws, msg);
     if (!c || c.callerId !== ws.userId || c.state !== 'ringing') return;
-    await finish(c, 'cancelled', 'cancelled');
+    if (DIAG_CODES.includes(msg.code)) { c.diag = msg.code; events?.log({ type: 'call_error', level: 'warning', result: 'fail', userId: ws.userId, code: msg.code, refId: c.cid, summary: `Ошибка звонка ${msg.code}` }); }
+    await finish(c, 'cancelled', DIAG_CODES.includes(msg.code) ? 'media_error' : 'cancelled');
   });
 
   hub.onClient('call-connected', async (ws, msg) => {
@@ -195,6 +216,9 @@ export function createCalls({ db, hub, cfg = {}, sanctions = null }) {
   hub.onClient('call-failed', async (ws, msg) => {
     const c = mineByCid(ws, msg);
     if (!c || c.state === 'ringing') return;
+    const code = DIAG_CODES.includes(msg.code) ? msg.code : null;
+    c.diag = code;
+    if (code) events?.log({ type: 'call_error', level: 'warning', result: 'fail', userId: ws.userId, code, refId: c.cid, summary: `Ошибка звонка ${code}` });
     await finish(c, c.connectedAt ? 'completed' : 'failed', String(msg.reason || 'media_failed').slice(0, 40));
   });
 
@@ -249,5 +273,6 @@ export function createCalls({ db, hub, cfg = {}, sanctions = null }) {
   const isBusy = (userId) => !!live(userId);
   const statusOf = (userId) => { const c = live(userId); return c ? { state: c.state, cid: c.cid } : null; };
 
-  return { endAllFor, isBusy, statusOf, entryShape, activeCount: () => calls.size, opt };
+  const live_ = () => { let ringing = 0; let active = 0; for (const c of calls.values()) { if (c.state === 'ringing') ringing++; else active++; } return { ringing, active, total: calls.size }; };
+  return { endAllFor, isBusy, statusOf, entryShape, activeCount: () => calls.size, liveStats: live_, opt };
 }

@@ -21,6 +21,7 @@ export function createMaintenance(ctx) {
   let timer = null;
   let last = Date.now();
   let lastCleanup = 0;
+  let lastAlerts = 0;
   let running = false;
 
   const safe = async (name, fn) => {
@@ -118,6 +119,11 @@ export function createMaintenance(ctx) {
       n += k;
       if (k) await audit({ event: 'ip_redaction', meta: { records: k, olderThanDays: days } });
     }
+    if (ctx.events?.redactIps) {
+      const k = await ctx.events.redactIps(cutoff);
+      n += k;
+      if (k) await audit({ event: 'ip_redaction_events', meta: { records: k, olderThanDays: days } });
+    }
     await purgeOldMessages();
     return n;
   }
@@ -161,10 +167,13 @@ export function createMaintenance(ctx) {
       await safe('ttl', purgeTtl);
       await safe('sanctions', sanctionExpiry);
       await safe('gvam_rate', () => ctx.gvam?.tick());
+      await safe('db_ping', () => ctx.monitor?.pingDb());
+      if (Date.now() - lastAlerts > 60_000) { lastAlerts = Date.now(); await safe('alerts', () => ctx.monitor?.evaluate()); }
       if (Date.now() - lastCleanup > 3600_000) {
         lastCleanup = Date.now();
         await safe('spam', () => spam.cleanup());
         await safe('retention', purgeRetention);
+        await safe('eventlog_prune', () => ctx.events?.prune());
         await safe('support_purge', () => ctx.support?.purge(cfg?.retentionDays || 90));
       }
     } finally {
@@ -175,5 +184,5 @@ export function createMaintenance(ctx) {
 
   const start = (ms = 30_000) => { timer = setInterval(tick, ms); timer.unref?.(); };
   const stop = () => clearInterval(timer);
-  return { tick, start, stop, releaseScheduled, fireReminders, purgeTtl, purgeRetention, purgeOldMessages };
+  return { tick, start, stop, evaluateAlerts: () => ctx.monitor?.evaluate(), releaseScheduled, fireReminders, purgeTtl, purgeRetention, purgeOldMessages };
 }

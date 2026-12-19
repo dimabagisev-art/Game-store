@@ -20,6 +20,7 @@ export const clear = (el) => { while (el.firstChild) el.removeChild(el.firstChil
 
 // ---------- Иконки (статичные SVG, строятся через DOM) ----------
 const ICONS = {
+  flip: 'M4 4v5h5M20 20v-5h-5M5.5 15a7.5 7.5 0 0 0 13 2.5M18.5 9A7.5 7.5 0 0 0 5.5 6.5',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3',
   menu: 'M4 6h16M4 12h16M4 18h16',
   back: 'M15 5l-7 7 7 7',
@@ -180,6 +181,27 @@ export function confirmBox(title, text, { ok = t('Подтвердить'), dang
     modal({ title, body: h('p', { text }), onClose: () => finish(false), actions: [
       { label: t('Отмена'), kind: 'sec', onClick: () => finish(false) },
       { label: ok, kind: danger ? 'danger' : '', onClick: () => finish(true) },
+    ] });
+  });
+}
+
+/**
+ * Повторное подтверждение личности для критических операций администратора: просит пароль (и, если нужно, причину).
+ * Возвращает { password, reason } или null, если окно закрыли. Пароль никуда не сохраняется.
+ */
+export function reauthBox(title, text, { reason = false, ok = t('Подтвердить'), danger = false } = {}) {
+  return new Promise((res) => {
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; res(v); } };
+    const pw = h('input', { type: 'password', autocomplete: 'current-password', placeholder: t('Ваш пароль'), 'aria-label': t('Ваш пароль') });
+    const why = reason ? h('input', { type: 'text', maxlength: '300', placeholder: t('Причина (обязательно)'), 'aria-label': t('Причина') }) : null;
+    modal({ title, body: h('div', { class: 'stack' }, h('p', { text }), h('p', { class: 'hint', text: t('Это критическая операция: подтвердите, что это вы.') }), pw, why), onClose: () => finish(null), actions: [
+      { label: t('Отмена'), kind: 'sec', onClick: () => finish(null) },
+      { label: ok, kind: danger ? 'danger' : '', onClick: () => {
+        if (!pw.value) { toast(t('Введите пароль.'), { error: true }); return false; }
+        if (why && why.value.trim().length < 3) { toast(t('Укажите причину.'), { error: true }); return false; }
+        finish({ password: pw.value, reason: why ? why.value.trim() : undefined });
+      } },
     ] });
   });
 }

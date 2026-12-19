@@ -5,10 +5,10 @@ import { HttpError } from './util.js';
  * Ранги: нельзя действовать на пользователя того же или более высокого ранга, нельзя менять собственную роль.
  * Владелец (owner) всегда имеет все права — его набор не редактируется и не хранится в БД.
  */
-export const ROLES = ['owner', 'administrator', 'moderator', 'support', 'user'];
-export const STAFF_ROLES = ['owner', 'administrator', 'moderator', 'support'];
-export const RANK = { owner: 100, administrator: 80, moderator: 50, support: 30, user: 0 };
-export const EDITABLE_ROLES = ['administrator', 'moderator', 'support'];
+export const ROLES = ['owner', 'administrator', 'moderator', 'support', 'observer', 'user'];
+export const STAFF_ROLES = ['owner', 'administrator', 'moderator', 'support', 'observer'];
+export const RANK = { owner: 100, administrator: 80, moderator: 50, support: 30, observer: 10, user: 0 };
+export const EDITABLE_ROLES = ['administrator', 'moderator', 'support', 'observer'];
 
 export const PERMS = [
   'stats.view',
@@ -41,7 +41,15 @@ export const PERMS = [
   'verify.grant',        // выдача верификации «от команды администрации» и «сообщества»
   'verify.review',       // рассмотрение заявок на верификацию из бота @Verification (по умолчанию только владелец)
   'support.reply',       // ответы в чате поддержки
+  'logs.view',           // журнал системных событий (без IP — IP только с users.view_private)
+  'logs.export',         // экспорт журнала в CSV/JSON (требует повторного ввода пароля)
+  'monitor.view',        // мониторинг звонков и системы
+  'alerts.view',         // оповещения
+  'alerts.manage',       // отметить оповещение как обработанное
 ];
+
+/** Роль «Наблюдатель» только читает: ей можно выдавать лишь права из этого списка (проверяется на сервере). */
+export const OBSERVER_ALLOWED = ['stats.view', 'users.view', 'reports.view', 'audit.view', 'logs.view', 'monitor.view', 'alerts.view', 'economy.view', 'gvam.view'];
 
 export const DEFAULT_PERMS = {
   administrator: [
@@ -49,12 +57,14 @@ export const DEFAULT_PERMS = {
     'users.sanction_revoke', 'users.sessions_kill', 'sanctions.permanent',
     'reports.view', 'reports.handle', 'reports.assign', 'reports.reply', 'appeals.handle', 'news.manage',
     'gifts.manage', 'economy.view', 'economy.adjust', 'nft.manage', 'gvam.view', 'verify.grant', 'support.reply',
+    'logs.view', 'logs.export', 'monitor.view', 'alerts.view', 'alerts.manage',
   ],
   moderator: [
     'stats.view', 'users.view', 'users.mute', 'users.warn', 'users.spamblock',
-    'reports.view', 'reports.handle', 'reports.reply', 'support.reply',
+    'reports.view', 'reports.handle', 'reports.reply', 'support.reply', 'alerts.view',
   ],
   support: ['users.view', 'reports.view', 'reports.reply', 'support.reply'],
+  observer: ['stats.view', 'users.view', 'reports.view', 'logs.view', 'monitor.view', 'alerts.view'],
 };
 
 export const rankOf = (role) => RANK[role] ?? 0;
@@ -101,7 +111,8 @@ export function createRbac(db) {
 
   async function setPerms(role, perms) {
     if (!EDITABLE_ROLES.includes(role)) throw new HttpError(400, 'Права этой роли изменять нельзя.');
-    const clean = [...new Set(perms)].filter((p) => PERMS.includes(p) && p !== 'roles.assign');
+    let clean = [...new Set(perms)].filter((p) => PERMS.includes(p) && p !== 'roles.assign');
+    if (role === 'observer') clean = clean.filter((p) => OBSERVER_ALLOWED.includes(p)); // наблюдатель не может получить права на изменения
     await db.tx(async (t) => {
       await t.run('DELETE FROM role_permissions WHERE role = ?', [role]);
       for (const p of clean) await t.run('INSERT INTO role_permissions (role, perm) VALUES (?, ?)', [role, p]);

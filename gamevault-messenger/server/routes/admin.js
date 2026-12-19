@@ -204,6 +204,7 @@ export function adminRoutes(ctx) {
     const u = await loadTarget(req);
     await touch(req.user, u);
     const reason = reasonOf(req.body);
+    await ctx.reauth(req, 'admin_delete_user');
     hub.disconnectUser(u.id);
     const affected = await deleteAccount(db, u.id);
     hub.emit(affected, { t: 'refresh' });
@@ -214,7 +215,8 @@ export function adminRoutes(ctx) {
   // ---------- Роли и права (только владелец, по умолчанию) ----------
   r.post('/users/:id/role', need('roles.assign'), ah(async (req, res) => {
     const u = await loadTarget(req);
-    const role = v.oneOf(req.body?.role, 'Роль', ['administrator', 'moderator', 'support', 'user'], { field: 'role' });
+    const role = v.oneOf(req.body?.role, 'Роль', ['administrator', 'moderator', 'support', 'observer', 'user'], { field: 'role' });
+    await ctx.reauth(req, 'admin_role'); // критическая операция: повторный ввод пароля
     // нельзя менять свою роль и роль владельца; нельзя назначить роль не ниже своей (кроме владельца)
     await touch(req.user, u);
     if (req.user.role !== 'owner' && rankOf(role) >= rankOf(req.user.role)) throw new HttpError(403, 'Нельзя выдать роль не ниже своей.');
@@ -237,6 +239,7 @@ export function adminRoutes(ctx) {
     if (!EDITABLE_ROLES.includes(role)) throw new HttpError(400, 'Права этой роли изменять нельзя.');
     const perms = Array.isArray(req.body?.perms) ? req.body.perms : null;
     if (!perms || perms.some((p) => typeof p !== 'string')) throw bad('Некорректный список прав.');
+    await ctx.reauth(req, 'role_perms');
     const old = await rbac.permsOf(role);
     const next = await rbac.setPerms(role, perms);
     await audit({ actor: req.user.id, event: 'role_perms_changed', target: role, ip: req.ip, old, next });
@@ -244,7 +247,7 @@ export function adminRoutes(ctx) {
   }));
 
   r.get('/staff', need('roles.assign'), ah(async (req, res) => {
-    const rows = await db.all(`SELECT id, username, display_name, role, last_seen_at FROM users WHERE role IN ('owner','administrator','moderator','support') AND status != 'deleted' ORDER BY id`);
+    const rows = await db.all(`SELECT id, username, display_name, role, last_seen_at FROM users WHERE role IN ('owner','administrator','moderator','support','observer') AND status != 'deleted' ORDER BY id`);
     res.json({ items: rows.map((u) => ({ id: u.id, username: u.username, displayName: u.display_name, role: u.role, lastSeenAt: u.last_seen_at })) });
   }));
 

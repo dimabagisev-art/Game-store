@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
 // Служебные строки (логи, SQL, конфигурация, служебные списки паролей) пользователю не показываются
-const IGNORE = (k) => /^\[(audit|sessions|pg|ws|maintenance|turnstile)\]|^INSERT |SECRET|DATABASE_URL|REQUIRE_EMAIL|Ошибка конфигурации|^(е|йцукенгшщ|пароль123)$|: $/.test(k);
+const IGNORE = (k) => /^\[(audit|sessions|pg|ws|maintenance|turnstile)\]|^INSERT |SECRET|DATABASE_URL|REQUIRE_EMAIL|Ошибка конфигурации|^(е|йцукенгшщ|пароль123)$|: $|^\$1=|^\[(данные|eventlog)|^просмотр |^проверка целостности журналов/.test(k);
 const CYR = /[А-Яа-яЁёІіЇїЄєҐґ]/;
 const unesc = (s) => s.replace(/\\(['"`\\])/g, '$1').replace(/\\n/g, '\n');
 

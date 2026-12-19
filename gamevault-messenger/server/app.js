@@ -10,6 +10,9 @@ import { csrfGuard, limiter } from './security.js';
 import { createSessions } from './auth.js';
 import { createMailer } from './mailer.js';
 import { createAudit } from './audit.js';
+import { createEventLog } from './eventlog.js';
+import { createMonitor } from './monitor.js';
+import { monitorRoutes } from './routes/monitor.js';
 import { createHub } from './hub.js';
 import { createRbac } from './rbac.js';
 import { createCalls } from './calls.js';
@@ -49,12 +52,17 @@ export async function createApp({ db, cfg }) {
   const sessions = createSessions({ db, cfg });
   const mailer = createMailer(cfg);
   const audit = createAudit(db);
+  const events = createEventLog({ db, cfg });
+  events.attachAudit(audit); // каждое действие из журнала аудита попадает и в журнал событий
   const hub = createHub({ db, cfg, sessions });
+  hub.setLogger((e) => events.log(e));
   const rbac = createRbac(db);
   await rbac.ensureDefaults();
   const sanctions = createSanctions({ db, hub });
   const spam = createSpam({ db, sanctions, audit, limits: cfg.spam });
-  const calls = createCalls({ db, hub, cfg, sanctions });
+  const calls = createCalls({ db, hub, cfg, sanctions, events });
+  const monitor = createMonitor({ db, hub, calls, events, cfg });
+  hub.onCloseHook(() => monitor.stop());
   const economy = createEconomy({ db, hub, audit, sanctions });
   await economy.seedCatalog();
   const gvam = createGvam({ db, hub, audit });
@@ -63,7 +71,7 @@ export async function createApp({ db, cfg }) {
   const verify = createVerify({ db, hub, audit, rbac });
   const support = createSupport({ db, hub, audit });
   const walletsec = createWalletSec({ db, cfg, hub, audit, gvam, nft, economy, market2: usernames });
-  const ctx = { db, cfg, mailer, sessions, audit, hub, rbac, sanctions, spam, calls, economy, gvam, nft, usernames, verify, support, walletsec };
+  const ctx = { db, cfg, events, monitor, mailer, sessions, audit, hub, rbac, sanctions, spam, calls, economy, gvam, nft, usernames, verify, support, walletsec };
   ctx.imagegen = createImageGen({ db, saveImage: (...a) => ctx.studioSaveImage(...a) });
   await gvam.market();
 
@@ -130,6 +138,7 @@ export async function createApp({ db, cfg }) {
     res.set('Cache-Control', 'no-store');
     next();
   });
+  api.use(monitor.apiStats);
   api.use(limiter(cfg.limits.api));
   api.use(cookieParser());
   // Сообщения содержат конверты для каждого участника — им нужен больший лимит JSON
@@ -163,6 +172,7 @@ export async function createApp({ db, cfg }) {
   });
   api.use('/auth', recoveryPublicRoutes(ctx));
   api.use('/auth', authRoutes(ctx));
+  api.use('/admin', monitorRoutes(ctx));
   api.use('/admin', adminRoutes(ctx));
   api.use('/admin', gvamAdminRoutes(ctx));
   api.use('/admin', socialAdminRoutes(ctx));
@@ -195,8 +205,16 @@ export async function createApp({ db, cfg }) {
       isApi ? res.status(status).json({ error: message, ...extra }) : res.status(status).type('text/plain').send(message);
     if (err.type === 'entity.parse.failed') return send(400, 'Некорректные данные запроса.');
     if (err.type === 'entity.too.large') return send(413, 'Слишком большой запрос.');
-    if (err instanceof HttpError) return send(err.status, err.message, { field: err.field, code: err.code, ...(err.extra || {}) });
+    if (err instanceof HttpError) {
+      // попытки несанкционированного доступа: 403 в любом месте API и 401 в админке (401 в остальных местах — обычное «не вошёл»)
+      if (isApi && (err.status === 403 || (err.status === 401 && req.path.startsWith('/api/admin')))) {
+        events.fromReq(req, { type: 'unauthorized', level: 'warning', result: 'denied', code: String(err.status), summary: `${req.method} ${req.path.replace(/\/\d+/g, '/:id').slice(0, 80)}` });
+      }
+      return send(err.status, err.message, { field: err.field, code: err.code, ...(err.extra || {}) });
+    }
     console.error(`[error] ${req.method} ${req.path}:`, err);
+    const dbErr = /^(SQLITE|[0-9A-Z]{5}$)/.test(String(err?.code || '')) || /database|connection|ECONNRESET|ETIMEDOUT|sqlite|postgres/i.test(String(err?.message || ''));
+    events.fromReq(req, { type: dbErr ? 'db_error' : 'api_error', level: 'error', result: 'error', code: String(err?.code || err?.name || 'ERR').slice(0, 40), summary: `${req.method} ${req.path.replace(/\/\d+/g, '/:id').slice(0, 80)}: ${String(err?.message || '').slice(0, 120)}` });
     return send(500, 'Внутренняя ошибка сервера. Попробуйте позже.');
   });
 

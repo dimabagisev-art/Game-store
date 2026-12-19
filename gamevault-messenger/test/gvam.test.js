@@ -210,7 +210,7 @@ for (const kind of ['sqlite', 'pg']) {
 
     await t.test('верификация: виды, маршрутизация жалоб, неприкосновенность', async () => {
       const adm = await mk('adminio');
-      assert.equal((await owner.post(`/admin/users/${adm.id}/role`, { role: 'administrator' })).status, 200);
+      assert.equal((await owner.post(`/admin/users/${adm.id}/role`, { password: 'AdminPass-12345', role: 'administrator' })).status, 200);
       await adm.login('adminio');
       const dev = await mk('devguy'), team = await mk('teamguy'), com = await mk('comguy'), rep = await mk('reporter');
       assert.equal((await adm.post('/admin/verify/grant', { userId: dev.id, kind: 'developer' })).status, 403, 'developer выдаёт только владелец');
