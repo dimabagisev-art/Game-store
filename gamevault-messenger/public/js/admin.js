@@ -47,7 +47,7 @@ export function openAdmin() {
   const me = S.me;
   const tabs = [
     can(me, 'stats.view') && ['dash', t('Главная')], can(me, 'stats.view') && ['stats', t('Статистика')], can(me, 'users.view') && ['users', t('Пользователи')], can(me, 'reports.view') && ['reports', t('Жалобы')],
-    can(me, 'news.manage') && ['news', t('Новости')], can(me, 'roles.assign') && ['roles', t('Роли и права')], can(me, 'economy.view') && ['economy', t('Экономика')], can(me, 'gifts.manage') && ['gifts', t('Подарки')], can(me, 'audit.view') && ['audit', t('Журнал действий')], can(me, 'logs.view') && ['logs', t('События')], can(me, 'monitor.view') && ['callmon', t('Звонки')], can(me, 'monitor.view') && ['sys', t('Система')], can(me, 'alerts.view') && ['alerts', t('Оповещения')], can(me, 'settings.manage') && ['settings', t('Настройки')],
+    can(me, 'news.manage') && ['news', t('Новости')], can(me, 'roles.assign') && ['roles', t('Роли и права')], can(me, 'economy.view') && ['economy', t('Экономика')], can(me, 'gifts.manage') && ['gifts', t('Подарки')], can(me, 'audit.view') && ['audit', t('Журнал действий')], can(me, 'logs.view') && ['logs', t('События')], can(me, 'logs.view') && ['errors', t('Коды ошибок')], can(me, 'monitor.view') && ['callmon', t('Звонки')], can(me, 'monitor.view') && ['sys', t('Система')], can(me, 'alerts.view') && ['alerts', t('Оповещения')], can(me, 'settings.manage') && ['settings', t('Настройки')],
     can(me, 'gvam.view') && ['gvam', 'GVAM'], can(me, 'nft.manage') && ['studio', t('Студия')], can(me, 'users.view') && ['verify', t('Верификации')], can(me, 'support.reply') && ['support', t('Поддержка')], me.role === 'owner' && ['owner', t('Владелец')],
   ].filter(Boolean);
   if (!tabs.length) return toast(t('Недостаточно прав.'), { error: true });
@@ -56,8 +56,8 @@ export function openAdmin() {
   const pane = h('div', { class: 'stack', style: 'min-height:300px' });
   const m = modal({ title: `${t('Админ-панель')} · ${roleLabel(me.role)}`, body: h('div', null, bar, pane), wide: true, actions: [{ label: t('Закрыть'), kind: 'sec' }] });
   m.el.classList.add('adminbox');
-  const views = { dash: viewDashboard, logs: viewLogs, callmon: viewCallMon, sys: viewSystem, alerts: viewAlerts, stats: viewStats, users: viewUsers, reports: viewReports, news: viewNews, economy: viewEconomy, gifts: viewGifts, roles: viewRoles, audit: viewAudit, settings: viewSettings, gvam: viewGvam, studio: viewStudio, verify: viewVerify, support: viewSupport, owner: viewOwner };
-  const show = (k) => { tab = k; tabBtns(bar, tabs, tab, show); clear(pane); views[k](pane).catch(errToast); };
+  const views = { dash: viewDashboard, errors: viewErrorCodes, logs: viewLogs, callmon: viewCallMon, sys: viewSystem, alerts: viewAlerts, stats: viewStats, users: viewUsers, reports: viewReports, news: viewNews, economy: viewEconomy, gifts: viewGifts, roles: viewRoles, audit: viewAudit, settings: viewSettings, gvam: viewGvam, studio: viewStudio, verify: viewVerify, support: viewSupport, owner: viewOwner };
+  const show = (k) => { tab = k; tabBtns(bar, tabs, tab, show); clear(pane); const target = h('div', {class:'stack'}); pane.append(target); views[k](target).catch(e => { if (!target.isConnected) return; clear(target).append(h('div', {class:'notice',text:t('Не удалось загрузить раздел')}), h('button',{class:'btn sec',onclick:()=>show(k)},t('Повторить'))); errToast(e); }); };
   show(tab);
 }
 
@@ -338,4 +338,37 @@ async function viewSettings(pane) {
     h('div', { class: 'hint', text: t('Эти данные показываются пользователям в политике конфиденциальности: кто оператор данных и куда писать по вопросам персональных данных и жалобам.') }),
     field(t('Контактный e-mail'), mail), field(t('Оператор данных'), oper),
     h('button', { class: 'btn', onclick: async () => { try { await A.put('/admin/settings', { registration_enabled: reg.value, announcement: ann.value, contact_email: mail.value, operator_name: oper.value }); toast(t('Сохранено')); } catch (e) { errToast(e); } } }, t('Сохранить')));
+}
+
+async function viewErrorCodes(pane) {
+  const codes = [
+    ['400', 'Некорректный запрос', 'Проверить введённые данные'],
+    ['401', 'Требуется авторизация', 'Войти повторно'],
+    ['403', 'Доступ запрещён', 'Проверить права и повторную авторизацию'],
+    ['404', 'Объект не найден', 'Обновить список'],
+    ['409', 'Конфликт состояния', 'Обновить данные перед повтором'],
+    ['429', 'Слишком много запросов', 'Подождать перед повтором'],
+    ['500', 'Ошибка сервера', 'Проверить системный журнал'],
+    ['503', 'Сервис недоступен', 'Проверить сервер и базу данных'],
+    ['MIC_PERMISSION_DENIED', 'Нет доступа к микрофону', 'Проверить разрешения браузера'],
+    ['CAMERA_PERMISSION_DENIED', 'Нет доступа к камере', 'Проверить разрешения браузера'],
+    ['DEVICE_NOT_FOUND', 'Устройство не найдено', 'Проверить подключение устройства'],
+    ['DEVICE_BUSY', 'Устройство занято', 'Закрыть другие приложения'],
+    ['NETWORK_ERROR', 'Ошибка сети', 'Проверить подключение'],
+    ['SIGNALING_ERROR', 'Ошибка сигнализации', 'Проверить WebSocket'],
+    ['ICE_CONNECTION_FAILED', 'Ошибка WebRTC', 'Проверить сеть и TURN'],
+    ['CALL_TIMEOUT', 'Время ожидания истекло', 'Проверить доступность собеседника'],
+    ['CALL_REJECTED', 'Вызов отклонён', 'Не является сбоем сервера']
+  ];
+  const search = h('input', {type:'search', placeholder:t('Поиск по коду или описанию'), 'aria-label':t('Поиск по коду или описанию')});
+  const list = h('div', {class:'stack'});
+  const draw = () => {
+    const q = search.value.trim().toLowerCase();
+    const rows = codes.filter(r => [r[0], ...r.slice(1).map(x=>t(x))].join(' ').toLowerCase().includes(q));
+    clear(list).append(...rows.map(([code, meaning, fix]) => h('div', {class:'setrow', style:'overflow-wrap:anywhere;align-items:flex-start'}, h('div', null, h('b', {text:code}), h('div', {text:t(meaning)}), h('div', {class:'hint',text:t(fix)})))));
+    if (!rows.length) list.append(h('div', {class:'empty',text:t('Ничего не найдено')}));
+  };
+  search.addEventListener('input', draw);
+  pane.append(h('h3',{text:t('Коды ошибок')}), search, list);
+  draw();
 }
