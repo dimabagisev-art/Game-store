@@ -36,6 +36,17 @@ for (const kind of ['sqlite', 'pg']) {
     owner.id = (await owner.get('/auth/me')).data.user.id;
     assert.equal((await owner.get('/auth/me')).data.user.role, 'owner');
 
+    await t.test('удаление аккаунта администратором требует причину и записывает её в аудит', async () => {
+      const victim = await mk('delete_reason_test');
+      assert.equal((await owner.del(`/admin/users/${victim.id}`)).status, 400);
+      const r = await owner.req('DELETE', `/admin/users/${victim.id}`, { reason: 'Повторное нарушение правил' });
+      assert.equal(r.status, 200, JSON.stringify(r.data));
+      const entry = await srv.db.get("SELECT reason FROM audit_log WHERE event = 'admin_delete_user' AND target = ? ORDER BY id DESC LIMIT 1", [String(victim.id)]);
+      assert.equal(entry?.reason, 'Повторное нарушение правил');
+      const user = await srv.db.get('SELECT status FROM users WHERE id = ?', [victim.id]);
+      assert.equal(user?.status, 'deleted');
+    });
+
     // ---------------------------------------------------------------- роли и права
     const mod = await mk('mod1'), sup = await mk('sup1'), adm = await mk('adm1'), vic = await mk('victim'), vic2 = await mk('victim2');
     await t.test('роли: назначает только владелец, права проверяются на сервере', async () => {
