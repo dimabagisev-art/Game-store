@@ -39,7 +39,7 @@ for (const kind of ['sqlite', 'pg']) {
     await t.test('удаление аккаунта администратором требует причину и записывает её в аудит', async () => {
       const victim = await mk('delete_reason_test');
       assert.equal((await owner.del(`/admin/users/${victim.id}`)).status, 400);
-      const r = await owner.req('DELETE', `/admin/users/${victim.id}`, { reason: 'Повторное нарушение правил' });
+      const r = await owner.req('DELETE', `/admin/users/${victim.id}`, { reason: 'Повторное нарушение правил', password: 'AdminPass-12345' });
       assert.equal(r.status, 200, JSON.stringify(r.data));
       const entry = await srv.db.get("SELECT reason FROM audit_log WHERE event = 'admin_delete_user' AND target = ? ORDER BY id DESC LIMIT 1", [String(victim.id)]);
       assert.equal(entry?.reason, 'Повторное нарушение правил');
@@ -54,10 +54,10 @@ for (const kind of ['sqlite', 'pg']) {
       assert.equal((await vic.get('/admin/stats')).status, 403);
       assert.equal((await new Client(srv).get('/admin/stats')).status, 401);
       for (const [c, role] of [[mod, 'moderator'], [sup, 'support'], [adm, 'administrator']]) {
-        assert.equal((await owner.post(`/admin/users/${c.id}/role`, { role, reason: 'тест' })).status, 200);
+        assert.equal((await owner.post(`/admin/users/${c.id}/role`, { password: 'AdminPass-12345', role, reason: 'тест' })).status, 200);
       }
-      assert.equal((await owner.post(`/admin/users/${vic.id}/role`, { role: 'owner' })).status, 400, 'owner назначить нельзя');
-      assert.equal((await owner.post(`/admin/users/${owner.id}/role`, { role: 'user' })).status, 403, 'владелец не меняет себя');
+      assert.equal((await owner.post(`/admin/users/${vic.id}/role`, { password: 'AdminPass-12345', role: 'owner' })).status, 400, 'owner назначить нельзя');
+      assert.equal((await owner.post(`/admin/users/${owner.id}/role`, { password: 'AdminPass-12345', role: 'user' })).status, 403, 'владелец не меняет себя');
       // администратор не повышает себя и не назначает роли
       assert.equal((await adm.post(`/admin/users/${adm.id}/role`, { role: 'administrator' })).status, 403);
       assert.equal((await adm.post(`/admin/users/${vic.id}/role`, { role: 'moderator' })).status, 403);
@@ -106,15 +106,15 @@ for (const kind of ['sqlite', 'pg']) {
       assert.equal((await mod.post(`/admin/users/${vic2.id}/sanction`, { kind: 'ban', duration: '1h', reason: 'тест' })).status, 403);
       const before = (await owner.get('/admin/roles')).data.roles.moderator;
       assert.ok(!before.includes('users.block'));
-      assert.equal((await owner.put('/admin/roles/moderator', { perms: [...before, 'users.block'] })).status, 200);
-      assert.equal((await owner.put('/admin/roles/owner', { perms: [] })).status, 400, 'права владельца не меняются');
-      assert.equal((await owner.put('/admin/roles/moderator', { perms: [...before, 'users.block', 'roles.assign'] })).data.perms.includes('roles.assign'), false, 'roles.assign нельзя раздать');
+      assert.equal((await owner.put('/admin/roles/moderator', { password: 'AdminPass-12345', perms: [...before, 'users.block'] })).status, 200);
+      assert.equal((await owner.put('/admin/roles/owner', { password: 'AdminPass-12345', perms: [] })).status, 400, 'права владельца не меняются');
+      assert.equal((await owner.put('/admin/roles/moderator', { password: 'AdminPass-12345', perms: [...before, 'users.block', 'roles.assign'] })).data.perms.includes('roles.assign'), false, 'roles.assign нельзя раздать');
       const b = await mod.post(`/admin/users/${vic2.id}/sanction`, { kind: 'ban', duration: '5m', reason: 'тест прав' });
       assert.equal(b.status, 201);
       assert.equal((await mod.post(`/admin/sanctions/${b.data.id}/revoke`, { reason: 'ошибка' })).status, 403, 'снятие — отдельное право');
       assert.equal((await adm.post(`/admin/sanctions/${b.data.id}/revoke`, { reason: 'ошибочный бан' })).status, 200);
       assert.equal((await adm.post(`/admin/sanctions/${b.data.id}/revoke`, { reason: 'ещё раз' })).status, 409);
-      await owner.put('/admin/roles/moderator', { perms: before }); // вернуть как было
+      await owner.put('/admin/roles/moderator', { password: 'AdminPass-12345', perms: before }); // вернуть как было
       const log = (await owner.get('/admin/audit?event=role_perms_changed')).data.items;
       assert.ok(log.length >= 2 && log[log.length - 1].old && log[log.length - 1].next);
       const roleLog = (await owner.get('/admin/audit?event=admin_role')).data.items.find((x) => x.target === String(mod.id));

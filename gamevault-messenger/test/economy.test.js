@@ -132,7 +132,7 @@ for (const kind of ['sqlite', 'pg']) {
     assert.ok(((await a.get('/notices')).data.items || []).some((n) => n.kind === 'coins'));
 
     // роль «администратор» получает права из миграции/дефолтов, но не economy.settings
-    const adm = await mk('adm1'); await owner.post(`/admin/users/${adm.id}/role`, { role: 'administrator', reason: 'Назначение для теста' });
+    const adm = await mk('adm1'); await owner.post(`/admin/users/${adm.id}/role`, { password: 'AdminPass-12345', role: 'administrator', reason: 'Назначение для теста' });
     assert.equal((await adm.get('/admin/economy/stats')).status, 200);
     assert.equal((await adm.post('/admin/economy/adjust', { userId: a.id, type: 'credit', amount: 5, reason: 'Бонус от админа' })).status, 200);
     assert.equal((await adm.post('/admin/economy/adjust', { userId: adm.id, type: 'credit', amount: 5, reason: 'себе нельзя' })).status, 403);

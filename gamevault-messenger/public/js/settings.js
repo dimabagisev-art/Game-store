@@ -10,6 +10,7 @@ import { exportBackup, importBackup, transferCode } from './crypto.js';
 import { prepareAvatar } from './image.js';
 import { enableNotifications } from './notify.js';
 import { sfx } from './sounds.js';
+import { openAccessHelp, recheck, describe } from './call-diag.js';
 import { legalLinks } from './legal.js';
 
 function qrSvg(text) {
@@ -87,6 +88,7 @@ export function openSettings({ onLogout, onMeChanged }) {
       rowOf(t('Показывать текст в уведомлениях'), seg([['1', t('Да')], ['0', t('Нет')]], prefs.get('notifyText', '0'), (v) => prefs.set('notifyText', v)), t('Текст расшифровывается на вашем устройстве; на экране блокировки его могут увидеть другие.')),
       rowOf(t('Звук'), seg([['1', t('Вкл')], ['0', t('Выкл')]], prefs.get('sound', '1'), (v) => prefs.set('sound', v))),
       rowOf(t('Звуки звонков и интерфейса'), seg([['1', t('Вкл')], ['0', t('Выкл')]], prefs.get('sfx', '1'), (v) => { prefs.set('sfx', v); if (v === '1') sfx.play('ok'); }), t('Рингтон, гудки, сигнал соединения и завершения, звуки подарков и монет.')),
+      rowOf(t('Звонки: доступ к микрофону и камере'), h('div', { class: 'row' }, h('button', { class: 'btn small sec', onclick: () => openAccessHelp({ device: 'mic' }) }, t('Как разрешить доступ')), h('button', { class: 'btn small sec', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; const r = await recheck('mic'); b.disabled = false; toast(r.ok ? t('Микрофон работает') : describe(r.code).text, { error: !r.ok, ms: 6000 }); } }, t('Проверить микрофон')), h('button', { class: 'btn small sec', onclick: () => { prefs.set('callHelpSeen', '0'); toast(t('Подсказка снова появится перед следующим звонком')); } }, t('Показать подсказку снова'))), t('Сайт не может сам изменить запрещённое разрешение — это делается в настройках браузера или устройства. Мы не включаем микрофон без вашего действия.')),
       rowOf(t('Громкость звуков'), seg([['0.3', t('Тихо')], ['0.7', t('Средне')], ['1', t('Громко')]], prefs.get('sfxVol', '0.7'), (v) => { prefs.set('sfxVol', v); sfx.play('ok'); }))));
 
     // ----- безопасность -----

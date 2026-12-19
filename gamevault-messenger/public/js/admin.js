@@ -1,12 +1,13 @@
 // Админ-панель. Видимость вкладок и кнопок зависит от прав роли (S.me.perms), но решает всегда сервер: каждая операция проверяется там.
 // Переписка зашифрована — здесь её нет и быть не может. Цитаты в жалобах приложены авторами добровольно и не проверяются.
-import { h, clear, icon, modal, toast, confirmBox, fileToBytes } from './ui.js';
+import { h, clear, icon, modal, toast, confirmBox, reauthBox, fileToBytes } from './ui.js';
 import { t } from './i18n.js';
 import { S } from './state.js';
 import * as A from './api.js';
 import { viewEconomy, viewGifts } from './admin-economy.js';
 import { viewGvam, viewVerify, viewSupport, viewOwner } from './admin-gvam.js';
 import { viewStudio } from './studio.js';
+import { viewDashboard, viewLogs, viewCallMon, viewSystem, viewAlerts } from './admin-monitor.js';
 import { can, roleLabel, reportCategory, reportStatus, sanctionKind, durationLabel, DURATIONS, REPORT_CATEGORIES, REPORT_STATUSES, newsCategory, NEWS_CATEGORIES, fmtDt, toLocalInput, fromLocalInput } from './labels.js';
 
 const PERM_LABELS = () => ({
@@ -45,8 +46,8 @@ const sel = (opts, value = '') => h('select', null, opts.map(([v, l]) => h('opti
 export function openAdmin() {
   const me = S.me;
   const tabs = [
-    can(me, 'stats.view') && ['stats', t('Обзор')], can(me, 'users.view') && ['users', t('Пользователи')], can(me, 'reports.view') && ['reports', t('Жалобы')],
-    can(me, 'news.manage') && ['news', t('Новости')], can(me, 'roles.assign') && ['roles', t('Роли и права')], can(me, 'economy.view') && ['economy', t('Экономика')], can(me, 'gifts.manage') && ['gifts', t('Подарки')], can(me, 'audit.view') && ['audit', t('Журнал')], can(me, 'settings.manage') && ['settings', t('Настройки')],
+    can(me, 'stats.view') && ['dash', t('Главная')], can(me, 'stats.view') && ['stats', t('Статистика')], can(me, 'users.view') && ['users', t('Пользователи')], can(me, 'reports.view') && ['reports', t('Жалобы')],
+    can(me, 'news.manage') && ['news', t('Новости')], can(me, 'roles.assign') && ['roles', t('Роли и права')], can(me, 'economy.view') && ['economy', t('Экономика')], can(me, 'gifts.manage') && ['gifts', t('Подарки')], can(me, 'audit.view') && ['audit', t('Журнал действий')], can(me, 'logs.view') && ['logs', t('События')], can(me, 'monitor.view') && ['callmon', t('Звонки')], can(me, 'monitor.view') && ['sys', t('Система')], can(me, 'alerts.view') && ['alerts', t('Оповещения')], can(me, 'settings.manage') && ['settings', t('Настройки')],
     can(me, 'gvam.view') && ['gvam', 'GVAM'], can(me, 'nft.manage') && ['studio', t('Студия')], can(me, 'users.view') && ['verify', t('Верификации')], can(me, 'support.reply') && ['support', t('Поддержка')], me.role === 'owner' && ['owner', t('Владелец')],
   ].filter(Boolean);
   if (!tabs.length) return toast(t('Недостаточно прав.'), { error: true });
@@ -55,7 +56,7 @@ export function openAdmin() {
   const pane = h('div', { class: 'stack', style: 'min-height:300px' });
   const m = modal({ title: `${t('Админ-панель')} · ${roleLabel(me.role)}`, body: h('div', null, bar, pane), wide: true, actions: [{ label: t('Закрыть'), kind: 'sec' }] });
   m.el.classList.add('adminbox');
-  const views = { stats: viewStats, users: viewUsers, reports: viewReports, news: viewNews, economy: viewEconomy, gifts: viewGifts, roles: viewRoles, audit: viewAudit, settings: viewSettings, gvam: viewGvam, studio: viewStudio, verify: viewVerify, support: viewSupport, owner: viewOwner };
+  const views = { dash: viewDashboard, logs: viewLogs, callmon: viewCallMon, sys: viewSystem, alerts: viewAlerts, stats: viewStats, users: viewUsers, reports: viewReports, news: viewNews, economy: viewEconomy, gifts: viewGifts, roles: viewRoles, audit: viewAudit, settings: viewSettings, gvam: viewGvam, studio: viewStudio, verify: viewVerify, support: viewSupport, owner: viewOwner };
   const show = (k) => { tab = k; tabBtns(bar, tabs, tab, show); clear(pane); views[k](pane).catch(errToast); };
   show(tab);
 }
@@ -74,7 +75,7 @@ async function viewUsers(pane) {
   let page = 1;
   const q = h('input', { type: 'search', placeholder: t('Имя, ID или @username'), 'aria-label': t('Поиск пользователя') });
   const st = sel([['', t('Любой статус')], ['active', t('Активные')], ['pending', t('Не подтверждены')], ['suspended', t('Приостановлены')]]);
-  const ro = sel([['', t('Любая роль')], ...['owner', 'administrator', 'moderator', 'support', 'user'].map((r) => [r, roleLabel(r)])]);
+  const ro = sel([['', t('Любая роль')], ...['owner', 'administrator', 'moderator', 'support', 'observer', 'user'].map((r) => [r, roleLabel(r)])]);
   const table = h('div');
   const pager = h('div', { class: 'row' });
   const load = async () => {
@@ -132,26 +133,22 @@ async function openUser(id, onChange) {
     const row = h('div', { class: 'row', style: 'flex-wrap:wrap' });
     if (can(S.me, 'users.sessions_kill') && u.id !== S.me.id) row.append(h('button', { class: 'btn small sec', onclick: act(async () => { if (await confirmBox(t('Завершить все сеансы?'), t('Пользователь будет разлогинен на всех устройствах.'), { ok: t('Завершить') })) await A.post(`/admin/users/${id}/logout-all`); }, '') }, t('Завершить все сеансы')));
     if (can(S.me, 'settings.manage')) row.append(h('button', { class: 'btn small sec', onclick: async () => { try { const l = await A.post(`/admin/users/${id}/reset-link`); modal({ title: t('Ссылка для сброса пароля'), body: h('div', { class: 'stack' }, h('p', { class: 'hint', text: t('Действует {n} мин. Передайте пользователю по защищённому каналу.', { n: l.expiresInMinutes }) }), h('input', { readOnly: true, value: l.link, onfocus: (e) => e.target.select() })), actions: [{ label: t('Закрыть'), kind: 'sec' }] }); } catch (e) { errToast(e); } } }, t('Ссылка сброса пароля')));
-    if (can(S.me, 'users.block') && u.id !== S.me.id && u.role !== 'owner') row.append(h('button', { class: 'btn small danger', onclick: () => {
-      const why = h('textarea', { rows: 2, maxlength: 300, required: true, placeholder: t('Причина') });
-      modal({
-        title: t('Удалить аккаунт?'),
-        body: h('div', { class: 'stack' }, h('p', { text: t('Аккаунт будет удалён без возможности восстановления.') }), why),
-        actions: [{ label: t('Отмена'), kind: 'sec' }, { label: t('Удалить'), kind: 'danger', onClick: async () => {
-          const reason = why.value.trim();
-          if (reason.length < 3) { errToast(new Error(t('Причина не указана.'))); why.focus(); return false; }
-          try {
-            await A.del(`/admin/users/${id}`, { reason });
-            m.close();
-            await onChange?.();
-          } catch (e) { errToast(e); return false; }
-        } }],
-      });
-    } }, t('Удалить аккаунт')));
+    if (can(S.me, 'users.block') && u.id !== S.me.id && u.role !== 'owner') row.append(h('button', { class: 'btn small danger', onclick: act(async () => { const ra = await reauthBox(t('Удалить аккаунт?'), t('Аккаунт будет удалён без возможности восстановления.'), { danger: true, ok: t('Удалить'), reason: true }); if (ra) { await A.del(`/admin/users/${id}`, ra); m.close(); } }, '') }, t('Удалить аккаунт')));
     if (can(S.me, 'roles.assign') && u.id !== S.me.id && u.role !== 'owner') {
-      const rs = sel(['administrator', 'moderator', 'support', 'user'].map((x) => [x, roleLabel(x)]), u.role);
-      row.append(rs, h('button', { class: 'btn small', onclick: act(async () => { await A.post(`/admin/users/${id}/role`, { role: rs.value }); }, t('Роль изменена')) }, t('Назначить роль')));
+      const rs = sel(['administrator', 'moderator', 'support', 'observer', 'user'].map((x) => [x, roleLabel(x)]), u.role);
+      row.append(rs, h('button', { class: 'btn small', onclick: act(async () => { const ra = await reauthBox(t('Изменить роль?'), `${t('Новая роль')}: ${roleLabel(rs.value)}`); if (ra) { await A.post(`/admin/users/${id}/role`, { role: rs.value, password: ra.password }); toast(t('Роль изменена')); } }, '') }, t('Назначить роль')));
     }
+    if (can(S.me, 'users.view')) row.append(h('button', { class: 'btn small sec', onclick: async () => {
+      try {
+        const a = await A.get(`/admin/users/${id}/activity`);
+        modal({ title: t('Активность и действия над аккаунтом'), wide: true, body: h('div', { class: 'stack' },
+          h('h3', { text: t('Административно значимые действия') }),
+          a.admin.length ? h('div', { class: 'rows' }, a.admin.map((x) => h('div', { class: 'row sp' }, h('span', { text: `${evLabel(x.event)}${x.by ? ` · #${x.by}` : ''}${x.reason ? ` — ${x.reason}` : ''}` }), h('span', { class: 'hint', text: fmtDt(x.at) })))) : h('div', { class: 'hint', text: t('Действий нет.') }),
+          h('h3', { text: t('Последние события аккаунта') }),
+          a.events.length ? h('div', { class: 'rows' }, a.events.map((x) => h('div', { class: 'row sp' }, h('span', { text: x.summary || x.type }), h('span', { class: 'hint', text: fmtDt(x.at) })))) : h('div', { class: 'hint', text: t('Событий нет.') }),
+          h('div', { class: 'hint', text: t('Содержимое переписки недоступно администрации.') })), actions: [{ label: t('Закрыть'), kind: 'sec' }] });
+      } catch (e) { errToast(e); }
+    } }, t('Активность')));
     if (row.firstChild) body.append(h('h3', { text: t('Действия') }), row);
     // история
     body.append(h('h3', { text: t('История наказаний') }));
@@ -290,7 +287,7 @@ function editNews(p, done) {
 async function viewRoles(pane) {
   const { roles, perms } = await A.get('/admin/roles');
   const labels = PERM_LABELS();
-  const edit = ['administrator', 'moderator', 'support'];
+  const edit = ['administrator', 'moderator', 'support', 'observer'];
   const state = Object.fromEntries(edit.map((r) => [r, new Set(roles[r])]));
   const tbl = h('table', { class: 'tbl' }, h('thead', null, h('tr', null, h('th', { text: t('Право') }), edit.map((r) => h('th', { text: roleLabel(r) })))),
     h('tbody', null, perms.filter((p) => p !== 'roles.assign').map((p) => h('tr', null, h('td', { text: labels[p] || p }),
@@ -301,7 +298,7 @@ async function viewRoles(pane) {
     clear(staffBox).append(...items.map((u) => h('div', { class: 'setrow' }, h('div', null, h('b', { text: u.displayName }), h('span', { class: 'hint', text: ` @${u.username}` })), h('span', { class: 'chip', text: roleLabel(u.role) }))));
   };
   pane.append(h('div', { class: 'notice' }, t('Владелец всегда имеет все права. Право «Управление ролями», журнал и настройки сервера принадлежат только владельцу; назначать роли можно в профиле пользователя.')), tbl,
-    h('button', { class: 'btn', onclick: async () => { try { for (const r of edit) await A.put(`/admin/roles/${r}`, { perms: [...state[r]] }); toast(t('Права сохранены')); } catch (e) { errToast(e); } } }, t('Сохранить права')),
+    h('button', { class: 'btn', onclick: async () => { try { const ra = await reauthBox(t('Сохранить права ролей?'), t('Изменятся права всех сотрудников выбранных ролей.')); if (!ra) return; for (const r of edit) await A.put(`/admin/roles/${r}`, { perms: [...state[r]], password: ra.password }); toast(t('Права сохранены')); } catch (e) { errToast(e); } } }, t('Сохранить права')),
     h('h3', { text: t('Сотрудники') }), staffBox);
   await drawStaff();
 }

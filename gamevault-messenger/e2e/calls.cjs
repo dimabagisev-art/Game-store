@@ -75,7 +75,7 @@ const check = (c, m) => { if (c) log('OK  ', m); else { failed++; console.log('F
     await callBtn(C);
     check(await phase(A, 'incoming', 8000), 'после завершения C дозвонился до A (нет «залипшего» занят)');
     await A.click('.call .end'); // отклонить
-    check(await toastSeen(C, 'Абонент отклонил вызов'), 'C: «Абонент отклонил вызов»');
+    check(await toastSeen(C, 'Пользователь отклонил вызов'), 'C: «Пользователь отклонил вызов»');
     await C.waitForTimeout(500);
 
     // ---- 4. отмена вызывающим

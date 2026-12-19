@@ -72,6 +72,7 @@ export function createAudit(db) {
 
   /** Запись сериализуется, чтобы цепочка не ветвилась. Ошибки журнала не должны ломать основной запрос. */
   function audit(entry) {
+    try { audit.tap?.(entry); } catch { /* зеркало в журнале событий не должно ломать аудит */ }
     const p = chain.then(() => write(entry)).catch((e) => {
       last = undefined;
       console.error('[audit] не удалось записать событие:', e.message);
