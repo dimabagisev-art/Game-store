@@ -19,7 +19,21 @@ const ALERT_LEVEL = () => ({ info: t('Информационное'), warning: t
 const RESULT = () => ({ ok: t('Успешно'), fail: t('Неудача'), denied: t('Отказано'), error: t('Ошибка') });
 const badge = (level, text) => h('span', { class: `lvl lvl-${level}`, text });
 
-const stat = (label, value, cls = '') => h('div', { class: `stat ${cls}` }, h('b', { text: String(value) }), h('span', { text: label }));
+const eventTitle = (e) => {
+  const names = {
+    'audit:admin_reauth_failed': 'Неудачная повторная авторизация администратора',
+    'audit:admin_delete_user': 'Аккаунт удалён администратором',
+    'audit:login_failed': 'Неудачный вход',
+    'audit:register': 'Регистрация',
+    unauthorized: 'Отказано в доступе',
+    api_error: 'Ошибка API',
+    db_error: 'Ошибка базы данных',
+    call_error: 'Ошибка звонка',
+    logs_access: 'Просмотр журнала'
+  };
+  return Object.hasOwn(names, e.type) ? t(names[e.type]) : e.summary || e.type;
+};
+const stat = (label, value, cls = '') => h('div', { class: `stat ${cls}` }, h('b', { text: String(value ?? NA()) }), h('span', { text: label }));
 const stats = (items) => h('div', { class: 'stats' }, items.map(([l, v, c]) => stat(l, v, c)));
 const panelOk = (ok) => h('span', { class: ok ? 'pill ok' : 'pill bad', text: ok ? t('Работает') : t('Проблема') });
 
@@ -38,11 +52,11 @@ export async function viewDashboard(pane) {
     pane.append(h('h3', { text: t('Состояние') }), h('div', { class: 'rows' },
       h('div', { class: 'row sp' }, h('span', { text: t('Сервер') }), h('span', null, panelOk(d.health.server), ' ', h('span', { class: 'hint', text: `${t('работает')} ${uptime(d.health.uptimeSec)}` }))),
       h('div', { class: 'row sp' }, h('span', { text: 'Neon PostgreSQL' }), h('span', null, panelOk(d.health.database), ' ', h('span', { class: 'hint', text: `${t('ответ')} ${d.health.databasePingMs} ${t('мс')}` }))),
-      h('div', { class: 'row sp' }, h('span', { text: 'WebSocket' }), h('span', null, panelOk(true), ' ', h('span', { class: 'hint', text: `${d.health.websocket} ${t('соединений')}` })))));
+      h('div', { class: 'row sp' }, h('span', { text: 'WebSocket' }), h('span', null, h('span', { class: 'hint', text: val(d.health.websocket) + ' ' + t('соединений') })))));
   }
   if (d.security) {
     pane.append(h('h3', { text: t('Последние события безопасности') }),
-      d.security.length ? h('div', { class: 'rows' }, d.security.map((e) => h('div', { class: 'row sp' }, h('span', null, badge(e.level, LEVEL()[e.level] || e.level), ' ', e.summary || e.type), h('span', { class: 'hint', text: fmtDt(e.at) }))))
+      d.security.length ? h('div', { class: 'rows' }, d.security.map((e) => h('div', { class: 'row sp', style:'flex-wrap:wrap;gap:8px' }, h('span', {style:'min-width:0;overflow-wrap:anywhere'}, badge(e.level, LEVEL()[e.level] || e.level), ' ', eventTitle(e)), h('span', { class: 'hint', text: fmtDt(e.at) }))))
         : h('div', { class: 'hint', text: t('Событий пока нет.') }));
   }
   pane.append(h('div', { class: 'notice' }, icon('lock'), ' ', t('Содержимое сообщений, файлов и звонков зашифровано на устройствах — администрация его не видит и звонки прослушать не может.')));
