@@ -21,6 +21,7 @@ const badge = (level, text) => h('span', { class: `lvl lvl-${level}`, text });
 
 const eventTitle = (e) => {
   const names = {
+    'audit:admin_chess_recheck':t('Повторная проверка партии'),
     'audit:admin_game_review':t('Решение по шахматной партии'),
     'audit:admin_reauth_failed': t('Неудачная повторная авторизация администратора'),
     'audit:admin_delete_user': t('Аккаунт удалён администратором'),

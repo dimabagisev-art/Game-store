@@ -26,6 +26,7 @@ const PERM_LABELS = () => ({
   'gifts.manage': t('Каталог подарков и выдача'), 'economy.view': t('Просмотр экономики'), 'economy.adjust': t('Начисление и списание GVC'), 'economy.settings': t('Настройки экономики'),
 });
 const EVENT_LABELS = () => ({
+  admin_chess_recheck:t('Повторная проверка партии'),
   admin_game_review:t('Решение по шахматной партии'),
   login_ok: t('Вход'), login_failed: t('Неудачный вход'), login_blocked_ban: t('Вход заблокирован (бан)'), login_new_device: t('Вход с нового устройства'),
   register: t('Регистрация'), account_deleted: t('Аккаунт удалён'), password_changed: t('Смена пароля'), password_reset_requested: t('Запрос сброса пароля'),

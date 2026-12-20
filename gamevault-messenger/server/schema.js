@@ -920,4 +920,31 @@ export const MIGRATIONS = [
       )`,
     ],
   },
+  {
+    id: '010_chess_fair_play',
+    up: [
+      `CREATE TABLE chess_fair_jobs (
+        game_id TEXT PRIMARY KEY REFERENCES chess_games(id) ON DELETE CASCADE,
+        started TEXT NOT NULL, white_elo INTEGER, black_elo INTEGER,
+        requested INTEGER NOT NULL DEFAULT 0, completed INTEGER NOT NULL DEFAULT 0,
+        next_at TEXT NOT NULL, lease TEXT, lease_until TEXT, failures INTEGER NOT NULL DEFAULT 0,
+        samples TEXT, recheck_at TEXT
+      )`,
+      `CREATE INDEX chess_fair_due ON chess_fair_jobs(next_at) WHERE requested>completed`,
+      `CREATE TABLE chess_fair_reports (
+        id {ID}, game_id TEXT NOT NULL REFERENCES chess_games(id) ON DELETE CASCADE,
+        player_id INTEGER NOT NULL REFERENCES users(id), pool TEXT NOT NULL,
+        elo INTEGER, finished INTEGER NOT NULL, watched INTEGER NOT NULL,
+        priority INTEGER, checked_at TEXT NOT NULL, ended_at TEXT,
+        summary TEXT NOT NULL, details TEXT NOT NULL,
+        UNIQUE(game_id,player_id)
+      )`,
+      `CREATE INDEX chess_fair_personal ON chess_fair_reports(player_id,pool,ended_at)`,
+      `CREATE INDEX chess_fair_group ON chess_fair_reports(pool,elo,ended_at)`,
+      `CREATE INDEX chess_fair_watch ON chess_fair_reports(watched,finished,id)`,
+      `INSERT INTO chess_fair_jobs(game_id,started,requested,next_at)
+        SELECT id,updated_at,version+1,updated_at FROM chess_games
+        WHERE rated=1 AND black_id IS NOT NULL AND (state='active' OR (state='finished' AND result<>'*'))`,
+    ],
+  },
 ];
