@@ -4,7 +4,7 @@ import { prefs } from './state.js';
 
 let ctx = null;
 const enabled = () => prefs.get('sfx', '1') === '1';
-const volume = () => Math.max(0, Math.min(1, Number(prefs.get('sfxVol', '0.7')) || 0.7));
+const volume = () => Math.max(0, Math.min(1, Number(prefs.get('sfxVol', '0.7')) || 0));
 
 function audio() {
   try {
@@ -31,6 +31,12 @@ function tone(c, dest, { f, at = 0, dur = 0.2, gain = 0.25, type = 'sine', slide
 
 // «Партитуры» звуков: список тонов и общая длина цикла (для зацикленных).
 const SOUNDS = {
+  chessMove: { tones:[{f:415,slideTo:146,dur:.085,type:'triangle'},{f:900,dur:.06,gain:.08}] },
+  chessTake: { tones:[{f:295,slideTo:99,dur:.12,type:'triangle'},{f:510,at:.065,dur:.08}] },
+  chessCheck: { tones:[{f:554,dur:.14},{f:830,at:.09,dur:.18}] },
+  chessCastle: { tones:[{f:330,slideTo:180,dur:.1},{f:415,slideTo:220,at:.12,dur:.095}] },
+  chessWin: { tones:[392,494,587,784].map((f,i)=>({f,at:i*.105,dur:.3,gain:.16})) },
+  chessLoss: { tones:[349,294,220].map((f,i)=>({f,at:i*.14,dur:.32,gain:.12})) },
   // входящий: бодрая двухтактовая мелодия
   ringtone: { len: 2.4, tones: [
     { f: 659, at: 0, dur: 0.16 }, { f: 880, at: 0.18, dur: 0.16 }, { f: 1175, at: 0.36, dur: 0.28 },

@@ -30,6 +30,8 @@ export function board({ fen, color, last, check, legal = [] }, choose) {
   const [placement, turn] = fen.split(' ');
   const chars = placement.replaceAll('/', '').replace(/\d/g, d => '.'.repeat(Number(d)));
   const cells = new Map();
+  const castle = /^e[18][cg][18]$/.test(last) && chars[(8-Number(last[3]))*8+last.charCodeAt(2)-97]?.toLowerCase()==='k';
+  const rook = castle ? (last[2]==='g' ? 'h'+last[1]+'f'+last[1] : 'a'+last[1]+'d'+last[1]) : null;
   const grid = h('div', { class: 'chess-board', 'aria-label': t('Шахматы') });
   const names = { k:t('Король'), q:t('Ферзь'), r:t('Ладья'), b:t('Слон'), n:t('Конь'), p:t('Пешка') };
   let selected;
@@ -54,10 +56,11 @@ export function board({ fen, color, last, check, legal = [] }, choose) {
     if (check && letter === (turn === 'w' ? 'K' : 'k')) cell.classList.add('check');
     if (occupied) {
       const fig = piece(letter);
-      if (last?.slice(2,4) === sq) {
+      const shift = rook?.slice(2,4)===sq ? rook : last;
+      if (shift?.slice(2,4) === sq) {
         const dir = color === 'b' ? -1 : 1;
-        fig.style.setProperty('--dx', (last.charCodeAt(0)-file.charCodeAt(0))*dir*100 + '%');
-        fig.style.setProperty('--dy', (rank-Number(last[1]))*dir*100 + '%');
+        fig.style.setProperty('--dx', (shift.charCodeAt(0)-file.charCodeAt(0))*dir*100 + '%');
+        fig.style.setProperty('--dy', (rank-Number(shift[1]))*dir*100 + '%');
         fig.classList.add('land');
       }
       cell.append(fig);
