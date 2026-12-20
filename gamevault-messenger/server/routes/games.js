@@ -3,6 +3,9 @@ import { ah, HttpError, bad, nowIso } from '../util.js';
 import { requireAuth } from '../auth.js';
 import { limiter } from '../security.js';
 import { scrub } from '../eventlog.js';
+import { school, practice, sprint } from '../chess-school.js';
+import { review } from '../chess-review.js';
+import { attention,focusReport,paceHistory } from '../chess-league.js';
 import { getHint, gameAction, startGame, readGame, lobby, reportPlayer, endRestrictedGame, notifyPlayers } from '../games.js';
 
 const perMinute = limit => limiter({ windowMs: 60_000, limit }, undefined, { perUser: true });
@@ -12,7 +15,12 @@ export function gameRoutes(ctx) {
   r.use(requireAuth);
   r.get('/', ah(async (req, res) => res.json(await lobby(ctx, req.user.id))));
   r.post('/start', perMinute(15), ah(async (req, res) => res.json(await startGame(ctx, req.user, req.body || {}))));
+  r.get('/school/sprint',perMinute(12),(req,res)=>res.json(sprint));
+  r.get('/school', ah(async (req,res)=>res.json(await school(ctx.db,req.user.id))));
+  r.post('/school/:id',perMinute(100),ah(async (req,res)=>res.json(await practice(ctx.db,req.user.id,req.params.id,req.body||{}))));
+  r.post('/:id/analysis',perMinute(8),ah(async (req,res)=>res.json(await review(ctx.db,req.user.id,req.params.id))));
   r.get('/:id', ah(async (req, res) => res.json(await readGame(ctx, req.user.id, req.params.id))));
+  r.post('/:id/attention',perMinute(70),ah(async (req,res)=>res.json(await attention(ctx.db,req.user.id,req.params.id,req.body||{}))));
   r.post('/:id/report', perMinute(6), ah(async (req, res) => {
     await reportPlayer(ctx.db, req.user.id, req.params.id, req.body?.reason);
     res.json({ ok: true });
@@ -53,10 +61,13 @@ export function gameAdminRoutes(ctx) {
   r.get('/:id', ah(async (req, res) => {
     const item = await db.get(caseQuery + ' WHERE c.id=?', [caseId(req)]);
     if (!item) throw new HttpError(404, 'Обращение не найдено.');
-    const g = await db.get('SELECT moves, white_invalid, black_invalid FROM chess_games WHERE id=?', [item.game_id]);
+    const g = await db.get('SELECT id, moves, white_invalid, black_invalid, rated, pace, white_id, updated_at FROM chess_games WHERE id=?', [item.game_id]);
     if (!g) throw new HttpError(404, 'Партия не найдена.');
     const invalid = item.white_id === item.player_id ? g.white_invalid : g.black_invalid;
-    res.json({ item, invalid, moves: JSON.parse(g.moves) });
+    const moves=JSON.parse(g.moves);
+    const activity=await focusReport(db,item.game_id,item.player_id,item.player_id===item.white_id,moves.length);
+    const pace=await paceHistory(db,item.player_id,g);
+    res.json({ item, invalid, moves, activity, pace });
   }));
   r.post('/:id/decision', rbac.require('games.moderate'), perMinute(15), ah(async (req, res) => {
     const item = await db.get(caseQuery + ' WHERE c.id=?', [caseId(req)]);
@@ -80,7 +91,7 @@ export function gameAdminRoutes(ctx) {
     });
     await audit({ actor: req.user.id, event: 'admin_game_review', target: item.player_id, ip: req.ip,
       old: item.status, next: decision, meta: { caseId: item.id, until }, reason: note });
-    if (ended) notifyPlayers(hub, ended);
+    for(const game of ended || []) notifyPlayers(hub,game);
     res.json({ ok: true, until });
   }));
   return r;

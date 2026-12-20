@@ -31,7 +31,11 @@ function rank(chess, style) {
 }
 export function botMove(chess, style) {
   const moves = rank(chess,style);
-  if (style === 'pip' && Math.random() < 0.42) return moves[Math.floor(Math.random()*moves.length)];
+  const lapse = { pip:0.54, fox:0.16, atlas:0.08, lynx:0 }[style];
+  if (Math.random() < lapse) {
+    const breadth=style==='pip' ? moves.length : Math.min(6,moves.length);
+    return moves[Math.floor(Math.random()*breadth)];
+  }
   if (style !== 'lynx' || moves[0].grade > 1000) return moves[0];
   // Inspect the opponent's immediate checks and captures for at most four candidates.
   const finalists = moves.slice(0,4);

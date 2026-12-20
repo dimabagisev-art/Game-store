@@ -13,6 +13,8 @@ export async function deleteAccount(db, userId) {
   const affected = new Set();
   await db.tx(async (t) => {
     await t.run('DELETE FROM chess_games WHERE white_id = ? OR black_id = ?', [userId, userId]);
+    await t.run('DELETE FROM chess_ratings WHERE user_id = ?', [userId]);
+    await t.run('DELETE FROM chess_drills WHERE user_id = ?', [userId]);
     const groups = await t.all(
       `SELECT c.id FROM conversation_members m JOIN conversations c ON c.id = m.conversation_id WHERE m.user_id = ? AND c.kind = 'group'`,
       [userId]

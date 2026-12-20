@@ -7,6 +7,7 @@ import * as api from './api.js';
 
 const source = c => [
   c.signal === 'illegal' && t('Повторные недопустимые ходы'),
+  c.signal === 'focus' && t('Вкладка часто скрывалась'),
   c.signal === 'timing' && t('Ровные интервалы в нескольких партиях'),
   c.report && t('Жалоба') + ' · ' + ({ assistance:t('Подсказки со стороны'), stalling:t('Затягивание партии'), other:t('Другое') })[c.report],
 ].filter(Boolean).join(' · ');
@@ -19,7 +20,7 @@ const hint = text => h('div',{class:'hint',text});
 const showError = e => toast(e.message,{error:true});
 
 async function review(id, pane, refresh) {
-  const { item, moves, invalid } = await api.get('/admin/games/' + id);
+  const { item, moves, invalid, activity, pace } = await api.get('/admin/games/' + id);
   if (!pane.isConnected) return;
   const { preview, controls } = replay(moves);
   const decisions = h('div',{class:'match-actions'});
@@ -28,6 +29,16 @@ async function review(id, pane, refresh) {
     h('div',{class:'stack'}, h('b',{text:'@'+item.username}),hint(status(item)),h('div',{text:source(item)}),
       hint(t('Отклонено ходов · {n}',{n:invalid})),
       h('div',{class:'notice',text:t('Сигнал требует проверки. Учитывайте задержки сети и ошибки управления.')}),
+      pace?hint(t('Медиана времени за ход в {pace} после дебюта · {now} с в этой партии и {past} с за {n} прошлых партий.',
+        {pace:pace.pace,now:(pace.current/1000).toFixed(1),past:(pace.normal/1000).toFixed(1),n:pace.games})):null,
+      activity.events.length ? h('details',{class:'focus-report',open:true},
+        h('summary',{text:t('Вкладка скрыта на {n} из {total} ходов',{n:activity.hidden,total:activity.turns})+
+          (activity.share===null?'':' · '+activity.share+'%')}),
+        hint(t('Смена окна сама по себе не доказывает нарушение.')),
+        hint(t('Другое приложение определить нельзя.')),
+        h('div',null,activity.events.map(e=>h('div',{text:(Math.floor(e.ply/2)+1)+(e.ply%2?'… ':'. ')+
+          (e.kind==='hidden'?t('Вкладка скрыта'):t('Окно потеряло фокус'))+' · '+
+          (e.ms===null?t('Возврат не зафиксирован'):(e.ms/1000).toFixed(1)+' '+t('с'))})))) : null,
       hint(t('Белые')+' · @'+item.white_name),hint(t('Чёрные')+' · @'+item.black_name),
       item.note ? h('div',{text:'@'+item.reviewer+' · '+item.note}) : null, decisions));
   const win = modal({title:t('Разбор партии')+' #'+id,body:content,wide:true});

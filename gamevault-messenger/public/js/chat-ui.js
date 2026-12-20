@@ -14,6 +14,7 @@ import { openWallet } from './wallet.js';
 import { openWalletHub } from './gvam.js';
 import { openSupport, openUsernames, openVerificationBot } from './social.js';
 import { vbadge } from './nftart.js';
+import { piece } from './board.js';
 import { openGames } from './games.js';
 import { applyTheme, openThemePicker, openTtl, ttlLabel, openSchedule, openRemind, openFolderManager, loadFolders, openPollCreate, pollCard, scamNote, scamBanner } from './chatfeatures.js';
 
@@ -30,6 +31,8 @@ export function renderMain(root, { onSettings, onAdmin, onLogout, startCall }) {
   const searchIn = h('input', { type: 'search', placeholder: t('Поиск'), 'aria-label': t('Поиск чатов и людей'), autocomplete: 'off' });
   const tabsEl = h('div', { class: 'tabs', role: 'tablist' });
   const gamesBtn = h('button', { class: 'games-tab', 'aria-haspopup': 'dialog', onclick: openGames }, icon('games'), t('Игры'));
+
+  const chessBtn = h('button',{class:'chess-tab','aria-haspopup':'dialog',onclick:()=>openGames('chess')},piece('N'),t('Шахматы'));
 
   // ----- меню -----
   const menuBtn = iconBtn('menu', t('Меню'), (e) => {
@@ -73,7 +76,7 @@ export function renderMain(root, { onSettings, onAdmin, onLogout, startCall }) {
     if (tab.startsWith('f:') && !fold.some(([k]) => k === tab)) tab = S.tab = 'all';
     const defs = [['all', t('Все'), unreadOf(() => true)], ['dm', t('Личные'), unreadOf((c) => c.kind === 'dm')], ['group', t('Группы'), unreadOf((c) => c.kind === 'group')], ...fold, ['archive', t('Архив'), 0]];
     clear(tabsEl).append(...defs.map(([k, label, n]) => h('button', { role: 'tab', 'aria-selected': String(tab === k), onclick: () => { tab = S.tab = k; drawTabs(); drawList(); } }, label, n ? ' ' : null, n ? h('span', { class: 'badge', text: n > 99 ? '99+' : n }) : null)));
-    tabsEl.firstChild.after(gamesBtn);
+    tabsEl.firstChild.after(gamesBtn,chessBtn);
   }
 
   function lastLine(c) {

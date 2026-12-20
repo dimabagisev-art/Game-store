@@ -1,0 +1,169 @@
+/* Checkmate Arena uses the messenger theme for reading and a felt green playing surface. */
+.sidebar .tabs .chess-tab { display:inline-flex; align-items:center; gap:4px; font-weight:700; color:var(--text); }
+.chess-tab .chess-piece { width:21px; height:21px; }
+.games-window.modal.wide.arena-window, .modal.wide.analysis-window {
+  width:min(100%,1020px); max-width:none; max-height:96dvh;
+}
+.arena-window { min-height:min(720px,94dvh); }
+.arena-window > .modal-h { padding:16px 22px; border-bottom:1px solid var(--line); }
+.arena-window > .modal-h h2 { font-size:1.18rem; letter-spacing:-.6px; display:flex; align-items:center; gap:10px; }
+.arena-window > .modal-h h2::before { content:""; width:21px; height:21px; display:block; border-radius:5px;
+  background:repeating-conic-gradient(#19947d 0 25%,#acdcca 0 50%) 50%/14px 14px; }
+.arena-window .arc-host, .arena-home, .arena-section { grid-template-columns:minmax(0,1fr); }
+.arena-window .arc-host { min-height:100%; }
+.arena-window > .modal-b { display:grid; grid-template-columns:minmax(0,1fr); padding:14px 22px 22px; }
+.arena-home, .arena-section, .arena-side, .arena-online, .school-cards { display:grid; align-content:start; gap:16px; }
+.arena-home[aria-busy=true], .arena-section[aria-busy=true] { opacity:.72; pointer-events:none; }
+.arena-nav { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; background:var(--bg2); padding:5px; border-radius:15px; }
+.arena-nav button, .arena-partner, .arena-ratings button, .arena-list button, .school-item, .pace-row button {
+  display:flex; gap:10px; align-items:center; background:var(--bg2); color:var(--text); border:1px solid transparent;
+  border-radius:12px; text-align:left; padding:11px; min-width:0;
+}
+.arena-nav button { color:var(--muted); justify-content:center; font-weight:650; }
+.arena-nav button[aria-pressed=true] { background:var(--panel); box-shadow:0 2px 5px #061c1d13; color:var(--text); }
+.arena-nav button[aria-pressed=true] .arena-glyph { color:#24ab90; }
+.arena-glyph { width:20px; height:20px; flex:none; fill:none; stroke:currentColor; stroke-width:1.95;
+  stroke-linecap:round; stroke-linejoin:round; }
+.arena-glyph.bullet {color:#b28a41} .arena-glyph.blitz {color:#e6a327; fill:#ffca3855}
+.arena-glyph.rapid {color:#1dac8d} .arena-glyph.daily {color:#ec8b39}
+.arena-glyph.puzzle {color:#a381e0}
+.arena-columns { display:grid; grid-template-columns:minmax(0,1.38fr) minmax(0,1fr); gap:20px; }
+.arena-intro { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.arena-intro:empty {display:none}
+.arena-intro > div { display:flex; flex-wrap:wrap; gap:6px; }
+.arena-intro .btn { font-size:.93em; padding:6px 14px; }
+.arena-online, .arena-side { gap:12px; grid-template-columns:minmax(0,1fr); }
+.arena-online { border:1px solid var(--line); border-radius:20px; overflow:hidden; padding:0 17px 16px; }
+.arena-hero { position:relative; isolation:isolate; display:flex; align-items:center; padding:24px; overflow:hidden; min-height:157px;
+  margin:0 -17px 5px; background:radial-gradient(ellipse at 83% 16%,#348d7a,transparent 64%),linear-gradient(135deg,#103f40,#0a262f);
+  color:#fffffa; }
+.arena-hero::before { content:''; position:absolute; z-index:-1; width:86%; right:-20%; top:-40%; height:220%;
+  background:repeating-conic-gradient(#64d8bd22 0 25%,transparent 0 50%) 0/88px 88px;
+  transform:rotate(-17deg); mask-image:linear-gradient(90deg,transparent,#000); }
+.arena-hero > div:first-child { z-index:1; width:65%; }
+.arena-hero small { display:block; font-size:.74em; font-weight:780; letter-spacing:1.6px; color:#a3e0c9; text-transform:uppercase; margin-bottom:8px; }
+.arena-hero h2 { font-size:clamp(24px,3.1vw,36px); letter-spacing:-.04em; text-wrap:balance; }
+.hero-men { position:absolute; right:0; width:46%; height:100%; top:0; }
+.hero-men .chess-piece { position:absolute; width:auto; height:93%; right:0; bottom:0; transform:rotate(8deg); filter:drop-shadow(0 10px 10px #07192377); }
+.hero-men .onyx { right:40%; height:70%; transform:rotate(-12deg); }
+.pace-details { background:var(--bg2); border-radius:11px; }
+.pace-details summary { list-style:none; display:flex; gap:10px; align-items:center; cursor:pointer; padding:13px; }
+.pace-details summary::-webkit-details-marker {display:none}
+.pace-details summary::after { content:''; border-right:2px solid; border-bottom:2px solid; width:7px; height:7px; transform:rotate(45deg); margin:0 5px 3px; }
+.pace-details[open] summary::after { transform:rotate(225deg); margin:4px 5px 0; }
+.pace-details summary span { margin-left:auto; font-weight:700; }
+.pace-choices { display:grid; gap:8px; padding:0 10px; }
+.pace-details .hint { padding:10px; }
+.pace-row { display:grid; gap:5px; grid-template-columns:repeat(3,minmax(0,1fr)); }
+.pace-row b { grid-column:1/-1; display:flex; gap:7px; align-items:center; font-size:.9em; }
+.pace-row button { justify-content:center; border:1px solid var(--line); background:var(--panel); padding:9px 3px; font-size:.9em; font-weight:650; }
+.pace-row button[aria-pressed=true] { background:#116b58; color:white; }
+.pace-rated { display:flex; gap:9px; align-items:center; font-weight:600; cursor:pointer; }
+.pace-rated input[type=checkbox] { flex:none; width:19px; height:19px; accent-color:#13896e; margin:0; }
+.btn.arena-cta { background:linear-gradient(105deg,#107460,#128369); color:#fff; min-height:47px; border-radius:13px; box-shadow:0 3px 0 #085949; font-weight:750; }
+.arena-side h3 { font-size:1.1em; margin:5px 0 0; }
+.arena-partner .ico, .school-item .ico { margin-left:auto; color:var(--muted); width:19px; }
+.arena-side .room-code { min-width:0!important; flex:1; text-transform:uppercase; }
+.arena-ratings { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; }
+.arena-ratings button { display:grid; gap:5px; grid-template-columns:auto minmax(0,1fr); align-content:start; }
+.arena-ratings b { grid-column:1/-1; font-size:1.38em; font-variant-numeric:tabular-nums; }
+.arena-ratings span { color:var(--muted); font-size:.91em; overflow-wrap:anywhere; font-weight:600; }
+.arena-ratings .hint { grid-column:1/-1; }
+.arena-list { display:grid; gap:5px; grid-template-columns:minmax(0,1fr); }
+.arena-list button { display:grid; grid-template-columns:34px minmax(0,1fr) auto 20px; }
+.arena-list button > div { min-width:0; }
+.arena-list strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.arena-list .arc-face { width:32px; }
+.arena-list button > b { font-size:.92em; }
+.arena-list .ico { color:var(--muted); width:18px; }
+.school-overview { display:flex; gap:15px; align-items:center; padding:14px; border-radius:16px; background:var(--bg2); }
+.school-overview .arc-face { width:58px; }
+.school-overview .btn { margin-left:auto; }
+.school-overview > div { flex:1; }
+.arena-section progress { width:100%; height:12px; accent-color:#149479; }
+.school-overview progress { width:min(64%,280px); margin-right:10px; }
+.school-overview span { font-variant-numeric:tabular-nums; font-size:.9em; white-space:nowrap; }
+.school-cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.school-item { background:var(--panel); border-color:var(--line); padding:13px; }
+.school-item > span:nth-child(2) { flex:1; }
+.school-item small { display:block; color:var(--muted); margin-top:4px; }
+.school-item strong { color:#19997d; }
+.school-icon { width:50px; height:50px; flex:none; padding:4px; border-radius:13px; background:linear-gradient(135deg,#528f83,#21575d); }
+.school-item:nth-child(3n+2) .school-icon { background:linear-gradient(135deg,#b89f70,#926945); }
+.school-item:nth-child(3n+3) .school-icon { background:linear-gradient(135deg,#7287a4,#394966); }
+.day-card { grid-column:1/-1; background:linear-gradient(110deg,#153e43,#176854); color:#fff; }
+.day-card .ico, .day-card small, .day-card strong { color:#aceddc; }
+.study-cue { background:var(--bg3); border-radius:8px; padding:8px 14px; font-size:1.18em; }
+.focus-report { font-size:.92em; display:block; }
+.focus-report summary { cursor:pointer; font-weight:650; }
+.focus-report > div:last-child { max-height:135px; overflow:auto; }
+.thinking { display:flex; gap:5px; }
+.thinking i { background:#1fa588; display:block; width:7px; height:7px; border-radius:50%; }
+.arena-metrics { display:flex; gap:10px; }
+.arena-metrics > div { display:grid; grid-template-columns:34px auto; flex:1; border-radius:10px; padding:8px; background:var(--bg2); }
+.arena-metrics .chess-piece { width:32px; height:32px; grid-row:1/3; }
+.arena-analysis select { min-width:0; width:100%; }
+.arena-analysis .match-details { grid-template-columns:minmax(0,1fr); }
+.evaluation-graph { display:flex; height:55px; overflow-x:auto; border-radius:7px; background:#223446; }
+.evaluation-graph button { flex:1; min-width:5px; background:linear-gradient(to top,#e4dbbe var(--score),transparent var(--score)); border:0; padding:0; }
+.evaluation-graph button[aria-pressed=true] { box-shadow:inset 0 0 0 3px #35c5a3; }
+.move-mark, .review-note { --mark:#198366; }
+.bad { --mark:#cf4736; } .gem { --mark:#087eb2; } .warn { --mark:#bd7710; }
+.move-mark { position:absolute; z-index:2; top:1px; right:1px; display:grid; place-items:center; border-radius:50%; background:var(--mark);
+  width:clamp(17px,2.5vw,28px); aspect-ratio:1; color:white; font-size:clamp(11px,1.6vw,16px); box-shadow:0 1px 4px #07182644; }
+.review-note { border-left:4px solid var(--mark); padding:8px 12px; background:var(--bg2); border-radius:7px; }
+@media (prefers-reduced-motion:no-preference) {
+  .arena-section > *, .study-board, .arena-analysis { animation:arcIn .2s ease-out; }
+  .arena-nav button, .school-item, .arena-partner, .arena-ratings button { transition:background .18s,border-color .18s,transform .18s; }
+  .thinking i { animation:thinking .9s ease-in-out infinite alternate; }
+  .thinking i:nth-child(2) { animation-delay:.18s; } .thinking i:nth-child(3) { animation-delay:.36s; }
+  @keyframes thinking { to { opacity:.3; transform:translateY(-4px); } }
+}
+@media (hover:hover) {
+  .school-item:hover, .arena-partner:hover, .arena-list button:hover, .arena-ratings button:hover, .pace-row button:hover { border-color:#199d85; }
+  .evaluation-graph button:hover { box-shadow:inset 0 0 0 2px #a1cfc6; }
+}
+@media(max-width:820px) {
+  .arena-ratings button { display:flex; flex-direction:column; align-items:center; padding:9px 3px; text-align:center; }
+  .arena-ratings span { font-size:.8em; }
+  .arena-hero h2 {font-size:25px;}
+  .hero-men .chess-piece {height:auto; width:90%;}
+}
+@media(max-width:680px) {
+  .overlay:has(> .arena-window),.overlay:has(> .analysis-window) { padding:0; }
+  .games-window.modal.wide.arena-window,.modal.wide.analysis-window { border-radius:0; height:100dvh; max-height:100dvh; }
+  .arena-window > .modal-h { padding:10px 14px; }
+  .arena-window > .modal-b { padding:9px 12px calc(18px + env(safe-area-inset-bottom)); }
+  .arena-window .arc-host { align-content:start; }
+  .arena-nav { position:sticky; top:-10px; z-index:3; padding:4px; gap:2px; }
+  .arena-nav button { flex-direction:column; padding:7px 2px; font-size:.81em; gap:4px; overflow-wrap:anywhere; text-align:center; }
+  .arena-columns, .school-cards { grid-template-columns:minmax(0,1fr); }
+  .arena-columns, .arena-home, .arena-section { gap:12px; }
+  .arena-hero { min-height:96px; padding:13px 17px; margin-bottom:0; }
+  .arena-hero h2 {font-size:22px;}
+  .hero-men .chess-piece {height:95%;width:auto;}
+  .hero-men .onyx {height:75%;}
+  .arena-online, .arena-side { gap:10px; }
+  .arena-online { padding:0 12px 12px; }
+  .arena-partner { padding:8px 10px; }
+  .arena-intro { display:grid; grid-template-columns:minmax(0,1fr); }
+  .arena-intro > div { gap:4px; }
+  .arena-intro .btn { flex:auto; font-size:.82em; padding:6px; min-height:36px; }
+  .arena-ratings { grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+  .arena-ratings.detailed { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .arena-ratings b { font-size:1.05em; }
+  .school-overview { flex-wrap:wrap; gap:10px; }
+  .school-overview .arc-face { width:44px; }
+  .school-overview .btn { flex-basis:100%; min-height:36px; padding:6px; }
+  .arena-analysis .match-details, .study-board .match-details { gap:8px; }
+  .arena-analysis .board-wrap,.study-board .board-wrap { width:min(100%,50dvh); }
+  .arena-analysis .arena-metrics > div { padding:5px; }
+  .evaluation-graph { height:36px; }
+  .arena-list button { grid-template-columns:26px minmax(0,1fr) auto 14px; padding:9px; gap:7px; }
+  .arena-list .arc-face {width:25px;}
+  .arena-list button > b { font-size:.8em; }
+}
+@media(max-width:380px) {
+  .arena-intro .btn { font-size:.76em; padding:6px 4px; }
+  .arena-list .hint { font-size:.73em; }
+}

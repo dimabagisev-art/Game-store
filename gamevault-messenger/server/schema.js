@@ -887,4 +887,37 @@ export const MIGRATIONS = [
        WHERE role IN ('administrator', 'moderator') AND perm = 'reports.handle'`,
     ],
   },
+  {
+    id: '009_checkmate_arena',
+    up: [
+      `ALTER TABLE chess_games ADD COLUMN pace TEXT NOT NULL DEFAULT '10+0'`,
+      `ALTER TABLE chess_games ADD COLUMN rated INTEGER NOT NULL DEFAULT 0`,
+      `ALTER TABLE chess_games ADD COLUMN rating_result TEXT`,
+      `ALTER TABLE chess_games ADD COLUMN bot_due TEXT`,
+      `ALTER TABLE chess_games ADD COLUMN draw_by INTEGER`,
+      `CREATE INDEX chess_queue ON chess_games(state,mode,pace,rated,updated_at)`,
+      `CREATE TABLE chess_ratings (
+        user_id INTEGER NOT NULL REFERENCES users(id), pool TEXT NOT NULL,
+        elo INTEGER NOT NULL DEFAULT 1000, wins INTEGER NOT NULL DEFAULT 0,
+        losses INTEGER NOT NULL DEFAULT 0, draws INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(user_id,pool)
+      )`,
+      `CREATE TABLE chess_attention (
+        game_id TEXT NOT NULL REFERENCES chess_games(id) ON DELETE CASCADE,
+        player_id INTEGER NOT NULL REFERENCES users(id), ply INTEGER NOT NULL,
+        kind TEXT NOT NULL, left_at TEXT NOT NULL, returned_at TEXT,
+        PRIMARY KEY(game_id,player_id,ply)
+      )`,
+      `CREATE TABLE chess_reviews (
+        game_id TEXT PRIMARY KEY REFERENCES chess_games(id) ON DELETE CASCADE, analysis TEXT NOT NULL
+      )`,
+      `CREATE TABLE chess_drills (
+        user_id INTEGER NOT NULL REFERENCES users(id), drill TEXT NOT NULL,
+        progress INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 0,
+        attempts INTEGER NOT NULL DEFAULT 0, helped INTEGER NOT NULL DEFAULT 0,
+        scored INTEGER NOT NULL DEFAULT 0, delta INTEGER, solved_at TEXT,
+        PRIMARY KEY(user_id,drill)
+      )`,
+    ],
+  },
 ];

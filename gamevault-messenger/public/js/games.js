@@ -3,7 +3,10 @@ import { t } from './i18n.js';
 import { on, S } from './state.js';
 import * as A from './api.js';
 import { board, piece } from './board.js';
-import { botName, trainingSetup, coaching } from './chess-training.js';
+import { arenaHome, delta, paceLabel } from './arena-home.js';
+import { announce, attentionWatcher, soundSwitch } from './arena-live.js';
+import { analysisButton } from './arena-analysis.js';
+import { botName, coaching } from './chess-training.js';
 import { replay } from './chess-replay.js';
 import { portrait } from './arena-portraits.js';
 import { sfx } from './sounds.js';
@@ -12,10 +15,12 @@ const button = (text, onclick, kind = 'sec') => h('button', { class:'btn ' + kin
 const hint = text => h('div', { class:'hint', text });
 const format = ms => {
   const n = Math.max(0, Math.ceil(ms/1000));
+  if(n>=86400) return t('{n} дн.',{n:Math.floor(n/86400)})+' '+Math.floor((n%86400)/3600)+' '+t('ч');
+  if(n>=3600) return Math.floor(n/3600)+' '+t('ч')+' '+t('{n} мин',{n:Math.floor(n%3600/60)});
   return Math.floor(n/60) + ':' + String(n%60).padStart(2,'0');
 };
 const reason = key => ({
-  mate:t('Мат'), stalemate:t('Пат'), time:t('Время вышло'), material:t('Недостаточно фигур для мата'),
+  agreement:t('Ничья по соглашению'), mate:t('Мат'), stalemate:t('Пат'), time:t('Время вышло'), material:t('Недостаточно фигур для мата'),
   repeat:t('Повтор позиции'), fifty:t('Правило 50 ходов'), cancel:t('Партия отменена'),
   expired:t('Поиск завершён'), resign:t('Сдача'), limit:t('Лимит ходов'),
 })[key] || '';
@@ -93,12 +98,18 @@ function impulse(host, back) {
   return () => timers.forEach(clearTimeout);
 }
 
-export function openGames() {
+export function openGames(entry) {
   if (document.querySelector('.games-window')) return;
   let stop = () => {}, generation = 0;
   const host = h('div', { class:'arc-host' });
   const win = modal({ title:t('Игры'), wide:true, body:host, onClose:() => { ++generation; stop(); } });
   win.el.classList.add('games-window');
+  function arena(active) {
+    const label=active?'Checkmate Arena':t('Игры');
+    win.el.classList.toggle('arena-window',active);
+    win.el.querySelector('.modal-h h2').textContent=label;
+    win.el.setAttribute('aria-label',label);
+  }
   function screen() {
     stop(); stop = () => {};
     const n = ++generation;
@@ -116,6 +127,7 @@ export function openGames() {
     host.append(h('div',{role:'alert', class:'notice', text:e.message}), button(t('Повторить'), hall));
   }
   async function hall() {
+    arena(false);
     const current = loading();
     try {
       const data = await A.get('/games');
@@ -140,42 +152,38 @@ export function openGames() {
     try { const g = await A.get('/games/'+id); if (current()) showMatch(g); }
     catch (e) { if (current()) failed(e); }
   }
-  function options(data) {
-    const current = screen();
-    let pending = false;
-    async function start(mode, selection = {}) {
-      if (pending || !current()) return false;
-      pending = true;
-      controls.setAttribute('aria-busy', 'true');
-      try {
-        const game = await A.post('/games/start', { mode, code:input.value.trim(), ...selection });
-        if (current()) showMatch(game);
-      } catch(e) {
-        if (!current()) return;
-        toast(e.message, { error:true });
-        if (e.status === 409) hall();
-        else return false;
-      } finally { pending = false; controls.removeAttribute('aria-busy'); }
-    }
-    const input = h('input',{class:'room-code',placeholder:t('Код комнаты'), 'aria-label':t('Код комнаты'),
-      maxlength:10, autocomplete:'off', onkeydown:e=>{ if (e.key === 'Enter') start('join'); }});
-    const controls = h('div',{class:'stack arc-options'}, h('div',{class:'chess-badge'},piece('N')),
-      h('h2',{text:t('Шахматы')}), hint(t('10 минут на сторону · без рейтинга')),
-      button(t('Сыграть с ботом'),()=>trainingSetup(start,false),''),
-      h('button',{class:'btn sec train-choice',onclick:()=>trainingSetup(start,true)},portrait('takt'), t('Сыграть с тренером')),
-      data.until ? h('div',{class:'notice',text:t('Сетевые партии недоступны до {date}',{date:new Date(data.until).toLocaleString()})})
-        : [button(t('Найти соперника'),()=>start('quick')),button(t('Создать комнату'),()=>start('room')),
-          h('div',{class:'row'}, input, button(t('Войти'),()=>start('join')))],
-      hint(t('Ходы и время проверяет сервер. Подозрительные партии может посмотреть модератор.')),
-      button(t('К играм'), hall));
-    host.append(controls);
+  async function home(section='play') {
+    arena(true);
+    const current=loading();
+    try {
+      const data=await A.get('/games');
+      if(current()) options(data,section);
+    } catch(e) { if(current()) failed(e); }
+  }
+  function options(data,section='play') {
+    arena(true);
+    const current=screen();
+    arenaHome(host,data,{current,showMatch,resume,home,opponent,score,section});
+    const refresh=on('chess',e=>{
+      if(current() && (data.current?.id===e.detail.id || data.daily.some(g=>g.id===e.detail.id)) &&
+        host.querySelector('[data-page="play"][aria-pressed="true"]')) home();
+    });
+    stop=refresh;
   }
   function showMatch(initial) {
+    arena(true);
     const current = screen();
     let game = initial, offset = 0, busy = false, timer, polling, syncing = false, refreshDue = false;
     const clocks = {}, note = hint(''), timeLeft = hint('');
     const alive = () => game.state !== 'finished' && current();
     const path = '/games/' + game.id;
+    const watch=attentionWatcher(()=>game);
+    let botWake;
+    function wake() {
+      clearTimeout(botWake);
+      if(game.botDue && alive()) botWake=setTimeout(sync,Math.max(100,Date.parse(game.botDue)-game.now+60));
+      watch.update();
+    }
     async function sync() {
       if (!alive()) return;
       if (busy || syncing) { refreshDue = true; return; }
@@ -194,9 +202,11 @@ export function openGames() {
       note.textContent = '';
       offset = g.now - Date.now();
       const changed = g.version !== game.version;
+      if(changed) announce(game,g);
       game = g;
+      wake();
       if (!alive()) { clearInterval(timer); clearInterval(polling); }
-      if (changed) { draw(); if (g.state === 'active' && g.last) sfx.play('pop'); }
+      if (changed) draw();
       tick();
     }
     async function act(action, move) {
@@ -250,11 +260,11 @@ export function openGames() {
               try { await navigator.clipboard.writeText(room); toast(t('Скопировано')); }
               catch { toast(t('Выдели код и скопируй его вручную.')); }
             })] : h('div',{class:'spinner'}),
-          timeLeft, hint(t('Поиск продолжится, если закрыть окно.')), button(t('Отмена'),()=>act('cancel'))),note);
+          hint(paceLabel(game.pace)+(game.rated?' · Elo':'')), timeLeft, hint(t('Поиск продолжится, если закрыть окно.')), button(t('Отмена'),()=>act('cancel'))),note);
         return;
       }
       const done = game.state === 'finished', myTurn = game.legal.length > 0;
-      const label = done ? score(game) : myTurn ? t('Твой ход') : t('Ход соперника');
+      const label = done ? score(game) : game.botDue ? t('{name} обдумывает ход…',{name:opponent(game)}) : myTurn ? t('Твой ход') : t('Ход соперника');
       const player = color => {
         const name = color === game.color ? t('Вы') : opponent(game);
         clocks[color] = h('b',{class:'arc-clock',text:format(game.clocks[color])});
@@ -265,11 +275,19 @@ export function openGames() {
       const history = done && game.replay?.length ? replay(game.replay,game.color) : null;
       const details = h('div',{class:'match-details'},
         h('div',{class:'match-head',role:'status'}, h('h2',{text:label}),h('b',{text:status})),
+        h('div',{class:'row sp'},hint(paceLabel(game.pace)+(game.rated?' · Elo':'')+
+          (game.rating?' '+game.rating.before+' → '+(game.rating.before+game.rating.change)+' ('+delta(game.rating.change)+')':'')),soundSwitch()),
+        game.botDue?h('div',{class:'thinking'},h('i'),h('i'),h('i')):null,
         history?.controls,
-        game.coach && (!done || game.alternative) ? coaching(game,act) : null,
+        history && game.result!=='*' ? analysisButton(game):null,
+        game.coach && !game.botDue && (!done || game.alternative) ? coaching(game,act) : null,
         h('div',{class:'move-strip'}, game.moves.map((m,i)=>h('span',{text:i%2 ? m : (i/2+1)+'. '+m}))),
         !done ? hint(t('При выходе время продолжает идти.')) : null, note,
-        h('div',{class:'match-actions'},button(t('К играм'),hall,done ? '' : 'sec'),
+        !done && game.drawBy===S.me.id?hint(t('Ничья предложена')):null,
+        h('div',{class:'match-actions'},button(t('Шахматы'),()=>home(),done ? '' : 'sec'),
+          button(t('К играм'),hall),
+          !done && game.black && game.moves.length>=2 && game.drawBy!==S.me.id && (game.drawBy || myTurn)
+            ? button(game.drawBy?t('Принять ничью'):t('Предложить ничью'),()=>act('draw')) : null,
           !done ? button(t('Сдаться'), async()=>{
             if (await confirmBox(t('Сдаться?'),t('Партия закончится поражением.'),{ok:t('Сдаться'),danger:true})) act('resign');
           }) : null, game.black ? button(t('Пожаловаться'), report) : null));
@@ -280,7 +298,7 @@ export function openGames() {
       strip.scrollLeft = strip.scrollWidth;
     }
     offset = initial.now - Date.now();
-    draw(); tick();
+    draw(); tick(); wake();
     const unsubscribe = on('chess', e => { if (e.detail.id === game.id && e.detail.version > game.version) sync(); });
     const visible = () => { if (!document.hidden) sync(); };
     document.addEventListener('visibilitychange', visible);
@@ -288,8 +306,8 @@ export function openGames() {
       timer = setInterval(tick,300);
       polling = setInterval(visible, 6000);
     }
-    stop = () => { clearInterval(timer); clearInterval(polling); unsubscribe(); document.removeEventListener('visibilitychange',visible); };
+    stop = () => { watch.stop(); clearTimeout(botWake); clearInterval(timer); clearInterval(polling); unsubscribe(); document.removeEventListener('visibilitychange',visible); };
     if (alive()) sync();
   }
-  hall();
+  if(entry==='chess') home(); else hall();
 }
