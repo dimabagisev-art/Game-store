@@ -4,7 +4,7 @@ import * as v from '../validators.js';
 import { hashToken, newToken, requireAuth } from '../auth.js';
 import { deleteAccount } from '../accounts.js';
 import { getSettings, setSetting, SETTING_DEFAULTS } from '../settings.js';
-import { PERMS, ROLES, EDITABLE_ROLES, DEFAULT_PERMS, isStaff, rankOf } from '../rbac.js';
+import { PERMS, ROLES, EDITABLE_ROLES, DEFAULT_PERMS, OBSERVER_ALLOWED, isStaff, rankOf } from '../rbac.js';
 import { DURATIONS } from '../sanctions.js';
 import { newsAdminRoutes } from './news.js';
 import { economyAdminRoutes } from './economy.js';
@@ -231,7 +231,7 @@ export function adminRoutes(ctx) {
   r.get('/roles', need('roles.assign'), ah(async (req, res) => {
     const out = {};
     for (const role of EDITABLE_ROLES) out[role] = await rbac.permsOf(role);
-    res.json({ roles: out, perms: PERMS, defaults: DEFAULT_PERMS });
+    res.json({ roles: out, perms: PERMS, observerAllowed: OBSERVER_ALLOWED, defaults: DEFAULT_PERMS });
   }));
 
   r.put('/roles/:role', need('roles.assign'), ah(async (req, res) => {
@@ -407,13 +407,17 @@ export function adminRoutes(ctx) {
       if (!(key in SETTING_DEFAULTS)) throw bad('Неизвестная настройка: ' + String(key).slice(0, 40));
     }
     const before = await getSettings(db);
-    if (b.registration_enabled !== undefined) await setSetting(db, 'registration_enabled', b.registration_enabled && b.registration_enabled !== '0' ? '1' : '0');
-    if (b.announcement !== undefined) await setSetting(db, 'announcement', v.text(b.announcement, 'Объявление', { max: 300, required: false, field: 'announcement' }));
+    const updates = {};
+    if (b.registration_enabled !== undefined) updates.registration_enabled = b.registration_enabled && b.registration_enabled !== '0' ? '1' : '0';
+    if (b.announcement !== undefined) updates.announcement = v.text(b.announcement, 'Объявление', { max: 300, required: false, field: 'announcement' });
     if (b.contact_email !== undefined) {
       const raw = String(b.contact_email ?? '').trim();
-      await setSetting(db, 'contact_email', raw ? v.email(raw, { field: 'contact_email' }) : '');
+      updates.contact_email = raw ? v.email(raw, { field: 'contact_email' }) : '';
     }
-    if (b.operator_name !== undefined) await setSetting(db, 'operator_name', v.text(b.operator_name, 'Оператор данных', { max: 120, required: false, field: 'operator_name' }));
+    if (b.operator_name !== undefined) updates.operator_name = v.text(b.operator_name, 'Оператор данных', { max: 120, required: false, field: 'operator_name' });
+    await db.tx(async tx => {
+      for (const [key,value] of Object.entries(updates)) await setSetting(tx,key,value);
+    });
     const after = await getSettings(db);
     const changed = Object.keys(b).filter((k) => before[k] !== after[k]);
     await audit({

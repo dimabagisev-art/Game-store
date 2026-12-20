@@ -852,4 +852,39 @@ export const MIGRATIONS = [
       `INSERT INTO role_permissions (role, perm) SELECT 'observer', 'alerts.view' WHERE EXISTS (SELECT 1 FROM role_permissions) AND NOT EXISTS (SELECT 1 FROM role_permissions WHERE role = 'observer' AND perm = 'alerts.view')`,
     ],
   },
+  {
+    id: '008_games',
+    up: [
+      `CREATE TABLE chess_games (
+        id TEXT PRIMARY KEY, mode TEXT NOT NULL, room TEXT UNIQUE,
+        bot_id TEXT, coach_id TEXT, human_side TEXT, echo TEXT,
+        white_id INTEGER NOT NULL REFERENCES users(id), black_id INTEGER REFERENCES users(id),
+        state TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0,
+        fen TEXT NOT NULL, moves TEXT NOT NULL DEFAULT '[]',
+        white_ms INTEGER NOT NULL DEFAULT 600000, black_ms INTEGER NOT NULL DEFAULT 600000,
+        updated_at TEXT NOT NULL, deadline TEXT, result TEXT, reason TEXT,
+        white_invalid INTEGER NOT NULL DEFAULT 0, black_invalid INTEGER NOT NULL DEFAULT 0
+      )`,
+      `CREATE INDEX chess_due ON chess_games(state, deadline)`,
+      `CREATE INDEX chess_white ON chess_games(white_id, updated_at)`,
+      `CREATE INDEX chess_black ON chess_games(black_id, updated_at)`,
+      `CREATE TABLE chess_seats (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id), game_id TEXT NOT NULL REFERENCES chess_games(id) ON DELETE CASCADE
+      )`,
+      `CREATE INDEX chess_table ON chess_seats(game_id)`,
+      `CREATE TABLE chess_cases (
+        id {ID}, game_id TEXT NOT NULL REFERENCES chess_games(id) ON DELETE CASCADE,
+        player_id INTEGER NOT NULL REFERENCES users(id),
+        signal TEXT, report TEXT, status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL,
+        reviewed_at TEXT, reviewer_id INTEGER REFERENCES users(id), note TEXT, restricted_until TEXT,
+        UNIQUE(game_id, player_id)
+      )`,
+      `CREATE INDEX chess_review ON chess_cases(status, id)`,
+      `CREATE INDEX chess_restrictions ON chess_cases(player_id, restricted_until)`,
+      `INSERT INTO role_permissions(role, perm) SELECT role, 'games.view' FROM role_permissions
+       WHERE role IN ('administrator', 'moderator') AND perm = 'reports.view'`,
+      `INSERT INTO role_permissions(role, perm) SELECT role, 'games.moderate' FROM role_permissions
+       WHERE role IN ('administrator', 'moderator') AND perm = 'reports.handle'`,
+    ],
+  },
 ];

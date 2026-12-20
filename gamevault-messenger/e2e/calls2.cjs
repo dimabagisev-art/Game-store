@@ -11,6 +11,7 @@ const check = (c, m) => { if (c) log('OK  ', m); else { failed++; console.log('F
 
 // Скрипт-имитация: перехватывает getUserMedia, запоминает все выданные дорожки (для проверки остановки) и умеет эмулировать ошибки.
 const MEDIA_HOOK = `
+  if (location.protocol === 'http:' || location.protocol === 'https:') {
   window.__tracks = []; window.__gumMode = window.__gumMode || 'real';
   const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
   navigator.mediaDevices.getUserMedia = async (c) => {
@@ -24,6 +25,7 @@ const MEDIA_HOOK = `
     s.getTracks().forEach((t) => window.__tracks.push(t));
     return s;
   };
+  }
 `;
 
 (async () => {
@@ -55,7 +57,7 @@ const MEDIA_HOOK = `
     await page.fill('.sb-head .search input', name);
     await page.click(`.list button.item:has-text("@${name}")`, { timeout: 8000 });
     await page.waitForSelector('.chat-head');
-    await page.fill('.sb-head .search input', '');
+    if (await page.locator('.sb-head .search input').isVisible()) await page.fill('.sb-head .search input', '');
   };
   const callBtn = (page) => page.click('.chat-head .icon-btn[title="Аудиозвонок"]');
   const phase = (page, ph, ms = 15000) => page.waitForSelector(`.call[data-phase="${ph}"]`, { timeout: ms }).then(() => true).catch(() => false);
@@ -174,15 +176,11 @@ const MEDIA_HOOK = `
 
     // ---- 8. телефон: окно обучения без горизонтальной прокрутки
     const M = await mk({ width: 375, height: 700 }, 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36');
-    await register(M, 'mobby'); await openDm(M, 'alice').catch(() => {});
+    await register(M, 'mobby'); await openDm(M, 'alice');
     await M.evaluate(() => { window.__gumMode = 'denied'; localStorage.setItem('gvm.callHelpSeen', '1'); });
-    await M.fill('.sb-head .search input', 'alice').catch(() => {});
-    await M.click('.list button.item:has-text("@alice")').catch(() => {});
-    await M.waitForSelector('.chat-head', { timeout: 5000 }).catch(() => {});
-    await M.evaluate(() => { document.querySelector('.chat-head .icon-btn[title="Аудиозвонок"]')?.click(); });
-    await M.waitForSelector('.overlay .modal', { timeout: 5000 }).catch(() => {});
-    await M.click('.overlay .modal-f button:has-text("Как разрешить доступ")').catch(() => {});
-    await M.waitForSelector('.chs', { timeout: 3000 }).catch(() => {});
+    await callBtn(M);
+    await M.click('.overlay .modal-f button:has-text("Как разрешить доступ")',{timeout:6000});
+    await M.waitForSelector('.chs', { timeout: 3000 });
     check((await M.textContent('.chs').catch(() => '')).includes('Android'), 'телефон: определён Android');
     check(await noOverflow(M), 'телефон: нет горизонтальной прокрутки');
     await M.screenshot({ path: `${SHOTS}/d8-mobile-tutorial.png` });

@@ -1,0 +1,182 @@
+// Local only. Run with Playwright and Chromium installed: node e2e/games.cjs
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+
+(async()=>{
+  const { startServer, Client } = await import('../test/helpers.js');
+  const server = await startServer();
+  const browser = await chromium.launch();
+  const errors = [];
+  let page;
+  const shot = async name=>{
+    if(!process.env.SHOTS) return;
+    fs.mkdirSync(process.env.SHOTS,{recursive:true});
+    await page.screenshot({animations:'disabled',path:process.env.SHOTS+'/'+name+'.png'});
+  };
+  const mobile={width:360,height:780}, desktop={width:1200,height:830};
+  const login = async (owner=false)=>{
+    const ctx=await browser.newContext({locale:'ru-RU',viewport:owner?desktop:mobile});
+    page=await ctx.newPage();
+    page.setDefaultTimeout(6800);
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(server.origin);
+    await page.fill('[name=login]',owner?'admin@example.com':'luna');
+    await page.fill('[name=password]',owner?'AdminPass-12345':'Correct-Horse-9');
+    await page.click('button[type=submit]');
+    await page.waitForSelector('.games-tab');
+  };
+  const button=async name=>page.getByRole('button',{name,exact:true}).last().click();
+  const fit=async selector=>{
+    const dims=await page.locator(selector).evaluate(e=>[e.clientWidth,e.scrollWidth]);
+    assert.ok(dims[1]<=dims[0]+2,selector+' overflows '+dims.join('/'));
+  };
+  try {
+    const a=new Client(server), b=new Client(server);
+    assert.equal((await a.register('luna')).status,201);
+    assert.equal((await b.register('solis')).status,201);
+    await login();
+    await page.click('.games-tab');
+    await page.waitForSelector('.pulse-art');
+    assert.equal(await page.locator('.arc-soon').count(),2);
+    await fit('.games-window .modal-b');
+    await shot('games');
+    await page.click('.pulse-art');
+    // Arm before starting: the first flash may be shorter than a Playwright polling interval.
+    await page.locator('.pulse-grid').evaluate(grid=>{
+      const observer=new MutationObserver(()=>{
+        const lit=grid.querySelector('.lit');
+        if(lit) { grid.dataset.seen = lit.getAttribute('aria-label'); observer.disconnect(); }
+      });
+      observer.observe(grid,{attributes:true,attributeFilter:['class'],subtree:true});
+    });
+    await button('Начать');
+    const step=Number(await page.locator('.pulse-grid[data-seen]').getAttribute('data-seen'));
+    await page.waitForSelector('.pulse-space h2:has-text("Повтори")');
+    await page.locator('.pulse-pad').nth(step-1).click();
+    await page.waitForSelector('.pulse-space .hint:has-text("1")');
+    await button('К играм');
+    console.log('OK Импульс, рекорд и каталог на телефоне');
+    await page.click('.chess-art');
+    await button('Сыграть с тренером');
+    await page.waitForSelector('.training-setup');
+    await fit('.modal:has(.training-setup) .modal-b');
+    await shot('trainer');
+    await page.click('[data-id="fox"]');
+    await page.click('[data-id="mira"]');
+    await button('Играть');
+    await page.waitForSelector('.coach-panel');
+    await button('Намёк');
+    await button('Показать ход');
+    await page.waitForSelector('.coach-square');
+    assert.equal(await page.locator('.coach-square').count(),2);
+    await fit('.games-window .modal-b');
+    await shot('board');
+    const move=async (from,to)=>{
+      await page.click('[data-sq='+from+']');
+      await page.click('.target[data-sq='+to+']');
+    };
+    await move('e2','e4');
+    await button('Эхо хода');
+    await page.waitForSelector('.coach-panel:has-text("Попробуй другой ход")');
+    await move('d2','d4');
+    await button('Сравнить');
+    await page.waitForSelector('.echo-compare');
+    assert.equal(await page.locator('.echo-compare .chess-cell').count(),128);
+    await page.keyboard.press('Escape');
+    await button('Сдаться');
+    await page.click('.modal-f button.danger');
+    await page.waitForSelector('.match-head:has-text("Поражение")');
+    await button('Назад');
+    await page.waitForSelector('.replay-controls:has-text("1/2")');
+    await button('К играм');
+    console.log('OK тренер, двухэтапная помощь, Эхо хода и завершение');
+    await page.click('.chess-art');
+    await button('Создать комнату');
+    const code=await page.locator('.share-code').innerText();
+    const game=(await b.post('/games/start',{mode:'join',code})).data;
+    await page.waitForSelector('.chess-board');
+    assert.equal(await page.locator('.coach-panel').count(),0);
+    await move('e2','e4');
+    await page.waitForSelector('.match-head:has-text("Ход соперника")');
+    assert.equal((await b.post('/games/'+game.id+'/move',{move:'e7e5',version:game.version+1})).status,200);
+    await page.waitForSelector('.move-strip:has-text("e5")');
+    await button('Пожаловаться');
+    await page.click('.modal-f button:has-text("Отправить")');
+    await page.waitForSelector('.toast:has-text("Жалоба отправлена")');
+    console.log('OK комната, онлайн-ходы, отправка жалобы');
+    await login(true);
+    await page.click('.sb-head .icon-btn[title="Меню"]');
+    await page.click('.menu button:has-text("Админ-панель")');
+    const nav=page.locator('.admin-nav button');
+    await nav.first().waitFor();
+    const sections=await nav.evaluateAll(items=>items.map(b=>b.dataset.key));
+    assert.equal(sections.length,21);
+    for(const viewport of [desktop,mobile]){
+      await page.setViewportSize(viewport);
+      for(const key of sections){
+        if(viewport===desktop) await page.click('.admin-nav [data-key='+key+']');
+        else await page.selectOption('.admin-select',key);
+        await page.waitForSelector('.admin-pane[aria-busy="false"] [data-section='+key+']');
+        const content=page.locator('.admin-view');
+        const title=(await content.innerText()).trim();
+        assert.ok(title.length && !title.includes('Не удалось загрузить раздел'),key+' '+title.slice(0,120));
+        await fit('.admin-shell');
+        await fit('.admin-pane');
+        if(['dash','games','users'].includes(key)) await shot(key+'-'+viewport.width);
+        if(key==='games'){
+          await page.click('.case-row');
+          await page.waitForSelector('.review-position');
+          await button('Назад');
+          await page.waitForSelector('.review-game:has-text("1/2")');
+          await fit('.modal:has(.review-game) .modal-b');
+          await page.keyboard.press('Escape');
+        }
+        if(key==='errors'){
+          const input=page.locator('.code-search input');
+          await input.fill('ice_connection_failed');
+          assert.equal(await page.locator('.code-row').count(),1);
+          await input.fill('409');
+          assert.equal(await page.locator('.code-row').count(),2);
+        }
+      }
+      console.log('OK',sections.length,'разделов администратора',viewport.width);
+    }
+    const confirmDecision = async label=>{
+      await button(label);
+      await page.fill('.modal input[type=password]','AdminPass-12345');
+      await page.fill('.modal input[aria-label="Причина"]','Проверка тестовой партии');
+      await button('Подтвердить');
+      await page.waitForSelector('.review-game',{state:'detached'});
+    };
+    await page.selectOption('.admin-select','games');
+    await page.click('.case-row');
+    await confirmDecision('Ограничить на 24 часа');
+    await page.waitForSelector('.case-list .empty');
+    assert.ok((await b.get('/games')).data.until);
+    await page.selectOption('.admin-view select','1');
+    await page.click('.case-row');
+    await confirmDecision('Снять ограничение');
+    assert.equal((await b.get('/games')).data.until,null);
+    console.log('OK ограничение в шахматах и отмена через архив');
+    await page.selectOption('.admin-select','users');
+    await page.click('.admin-view tr.click:has-text("@solis")');
+    await button('Удалить аккаунт');
+    await page.fill('.modal input[type=password]','AdminPass-12345');
+    await page.fill('.modal input[aria-label="Причина"]','Тест удаления');
+    await page.click('.modal-f .btn.danger');
+    await page.waitForSelector('.admin-view tr.click:has-text("@solis")',{state:'detached'});
+    assert.equal(await page.locator('.modal[aria-label="Профиль пользователя"]').count(),0);
+    console.log('OK удаление тестового профиля и обновление списка');
+    assert.deepEqual(errors,[]);
+  }catch(e){
+    if(page) {
+      await shot('games-error');
+      console.error(errors,await page.locator('.modal:visible').last().innerText({timeout:600}).then(s=>s.slice(0,260)).catch(()=>''));
+    }
+    throw e;
+  }finally{
+    await browser.close();
+    await server.close();
+  }
+})().catch(e=>{console.error(e);process.exitCode=1;});

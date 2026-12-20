@@ -38,6 +38,7 @@ import { adminRoutes } from './routes/admin.js';
 import { newsRoutes } from './routes/news.js';
 import { accountRoutes } from './routes/account.js';
 import { createMaintenance } from './maintenance.js';
+import { gameRoutes, gameAdminRoutes } from './routes/games.js';
 
 function parseTrustProxy(v) {
   if (v === 'true') return true;
@@ -173,6 +174,8 @@ export async function createApp({ db, cfg }) {
   api.use('/auth', recoveryPublicRoutes(ctx));
   api.use('/auth', authRoutes(ctx));
   api.use('/admin', monitorRoutes(ctx));
+  api.use('/admin/games', gameAdminRoutes(ctx));
+  api.use('/games', gameRoutes(ctx));
   api.use('/admin', adminRoutes(ctx));
   api.use('/admin', gvamAdminRoutes(ctx));
   api.use('/admin', socialAdminRoutes(ctx));

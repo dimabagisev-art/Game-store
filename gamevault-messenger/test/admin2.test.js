@@ -18,6 +18,11 @@ for (const kind of ['sqlite', 'pg']) {
     assert.equal((await owner.login('admin@example.com', PW)).status, 200);
     owner.id = (await owner.get('/auth/me')).data.user.id;
     const [obs, mod, alice, bob, user] = [await mk('observer1'), await mk('moder1'), await mk('alice'), await mk('bobby'), await mk('plain')];
+    await t.test('ошибка контактного e-mail не оставляет частично сохранённых настроек',async () => {
+      const initial = (await owner.get('/admin/settings')).data.settings;
+      assert.equal((await owner.put('/admin/settings',{announcement:'test',registration_enabled:'0',contact_email:'wrong'})).status,400);
+      assert.deepEqual((await owner.get('/admin/settings')).data.settings,initial);
+    });
     const setRole = (c, role) => owner.post(`/admin/users/${c.id}/role`, { role, password: PW });
 
     await t.test('повторный пароль: без него роль не меняется, с ним — меняется', async () => {
@@ -25,8 +30,10 @@ for (const kind of ['sqlite', 'pg']) {
       assert.equal((await owner.post(`/admin/users/${obs.id}/role`, { role: 'observer', password: 'wrong-password' })).status, 403);
       assert.equal((await setRole(obs, 'observer')).status, 200);
       assert.equal((await setRole(mod, 'moderator')).status, 200);
+      await ctx.audit.flush();
+      await events.flush();
       const ev = await events.query({ type: 'audit:admin_reauth_failed' });
-      assert.ok(ev.items.length >= 0);
+      assert.ok(ev.items.length > 0);
     });
 
     await t.test('роли: наблюдатель только читает, обычный пользователь не видит ничего', async () => {
@@ -67,7 +74,7 @@ for (const kind of ['sqlite', 'pg']) {
       for (const secret of ['Correct-Horse-9', PW, 'Wrong-Password-1']) assert.equal(blob.includes(secret), false, `в журнале нет «${secret}»`);
       assert.equal(blob.includes('password_hash'), false);
       // scrub убирает похожее на секреты
-      assert.equal(scrub('password=hunter2 Authorization: Bearer abc.def'), 'password=[скрыто] Authorization=[скрыто] abc.def');
+      assert.equal(scrub('password=hunter2 Authorization: Bearer abc.def'), 'password=[скрыто] Authorization=[скрыто]');
       assert.ok(!scrub('x'.repeat(120)).includes('xxxxxxxxxxxxxxxxxxxxxxxx'), 'длинные base64-подобные данные скрываются');
       assert.equal(deviceOf('Mozilla/5.0 (Linux; Android 14; Pixel) AppleWebKit Chrome/120 Mobile Safari/537.36'), 'Chrome · Android · mobile');
     });

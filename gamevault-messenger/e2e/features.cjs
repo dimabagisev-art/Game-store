@@ -66,11 +66,11 @@ const check = (c, m) => { if (c) log('OK  ', m); else { failed++; console.log('F
     check(true, 'владелец открыл админ-панель');
     await O.click('.adminbox .tabs button:has-text("Новости")');
     await O.click('.adminbox button:has-text("Новая публикация")');
-    await O.fill('.modal:has-text("Новая публикация") input >> nth=0', 'Тех. работы в субботу');
-    await O.fill('.modal:has-text("Новая публикация") textarea', 'В субботу с 02:00 до 03:00 возможны перебои.');
-    await O.selectOption('.modal:has-text("Новая публикация") select >> nth=1', 'published');
-    await O.locator('.modal:has-text("Новая публикация") label:has-text("Важное объявление") input').check();
-    await O.click('.modal:has-text("Новая публикация") .modal-f button:has-text("Сохранить")');
+    await O.fill('.modal[aria-label="Новая публикация"] input >> nth=0', 'Тех. работы в субботу');
+    await O.fill('.modal[aria-label="Новая публикация"] textarea', 'В субботу с 02:00 до 03:00 возможны перебои.');
+    await O.selectOption('.modal[aria-label="Новая публикация"] select >> nth=1', 'published');
+    await O.locator('.modal[aria-label="Новая публикация"] label:has-text("Важное объявление") input').check();
+    await O.click('.modal[aria-label="Новая публикация"] .modal-f button:has-text("Сохранить")');
     await O.waitForSelector('.adminbox .newscard:has-text("Тех. работы в субботу")');
     check(true, 'новость опубликована (важное объявление)');
     await O.keyboard.press('Escape');

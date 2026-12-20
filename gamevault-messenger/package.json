@@ -1,6 +1,6 @@
 {
   "name": "gamevault-messenger",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "GameVault Messenger — мессенджер со сквозным шифрованием",
   "private": true,
   "type": "module",
@@ -11,11 +11,12 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "test": "node --test test/*.test.js",
-    "test:e2e": "node e2e/browser.cjs && node e2e/features.cjs && node e2e/calls.cjs",
+    "test:e2e": "node e2e/browser.cjs && node e2e/features.cjs && node e2e/calls.cjs && node e2e/games.cjs",
     "test:i18n": "node scripts/i18n-check.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
+    "chess.js": "1.4.0",
     "compression": "^1.8.2",
     "cookie-parser": "^1.4.7",
     "express": "^4.22.3",

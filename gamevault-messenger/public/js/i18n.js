@@ -1,14 +1,15 @@
 // Интерфейс на украинском, русском и английском. Ключ — русская строка из кода (исходный язык);
 // для остальных языков ищем перевод в словаре, иначе показываем как есть.
 // Чтобы добавить язык: создайте i18n-xx.js со словарём и добавьте запись в LANGUAGES (и код в server/routes/auth.js LANGS).
+import { extraDictionary } from './i18n-arena.js';
 import { EN } from './i18n-en.js';
 import { UK } from './i18n-uk.js';
 import { PATTERNS } from './i18n-patterns.js';
 
 export const LANGUAGES = [
-  { code: 'uk', name: 'Українська', flag: '🇺🇦', locale: 'uk-UA', dict: UK },
+  { code: 'uk', name: 'Українська', flag: '🇺🇦', locale: 'uk-UA', dict: { ...UK,...extraDictionary('uk') } },
   { code: 'ru', name: 'Русский', flag: '', locale: 'ru-RU', dict: null },
-  { code: 'en', name: 'English', flag: '🇬🇧', locale: 'en-GB', dict: EN },
+  { code: 'en', name: 'English', flag: '🇬🇧', locale: 'en-GB', dict: { ...EN,...extraDictionary('en') } },
 ];
 const BY = Object.fromEntries(LANGUAGES.map((l) => [l.code, l]));
 export const isLang = (l) => typeof l === 'string' && l in BY;
