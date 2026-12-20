@@ -4,6 +4,7 @@ import { HttpError, bad, nowIso } from './util.js';
 import { isUniqueViolation } from './db.js';
 import { bots, coaches, botMove, guidance, gain, pairSummary } from './chess-coach.js';
 import { control, pools, settleRatings, standings, focusReport } from './chess-league.js';
+import { trackCase,trackGame } from './chess-fair-worker.js';
 import { isBlockedEither } from './users.js';
 
 const iso = ms => new Date(ms).toISOString();
@@ -36,7 +37,7 @@ export function position(g, uid) {
   const echo = g.echo && JSON.parse(g.echo);
   return { ...summary(g, uid), echo, alternative: echo && moves.length >= echo.ply + 2
     ? pairSummary(moves.slice(echo.ply, echo.ply + 2)) : null, room: g.room, fen: g.fen, check: chess.isCheck(), legal,
-    replay: g.state === 'finished' ? moves : undefined,
+    replay: g.state === 'finished' ? moves.map(({at,...move})=>move) : undefined,
     moves: moves.map(m => m.san), last: moves.at(-1)?.lan, deadline: g.deadline,
     clocks: { w: g.white_ms, b: g.black_ms }, now: Date.now() };
 }
@@ -49,6 +50,7 @@ async function save(tx, g) {
     g.deadline, g.result, g.reason, g.black_id, g.room, g.echo, g.bot_due, g.draw_by, g.id, g.version]);
   if (!updated.changes) throw conflict();
   g.version++;
+  await trackGame(tx,g);
   if (g.state === 'finished') {
     await settleRatings(tx,g);
     await tx.run('DELETE FROM chess_seats WHERE game_id=?', [g.id]);
@@ -99,6 +101,7 @@ async function advance(ctx,g) {
       if (g.black_id && g.state==='finished') await checkTiming(tx,g,JSON.parse(g.moves));
     });
   } catch(err) { if(err.status===409) return get(db,g.id); throw err; }
+  ctx.fair?.kick();
   notify(hub,g);
   return g;
 }
@@ -217,6 +220,7 @@ function play(g, chess, moves, move, ms) {
 
 // Only verified participants can submit a report. One case per game and player, even if sources overlap.
 async function flag(tx, g, player, signal, report = null) {
+  if(!g.rated || report) await trackCase(tx,g);
   await tx.run(`INSERT INTO chess_cases (game_id, player_id, signal, report, created_at) VALUES (?,?,?,?,?)
     ON CONFLICT(game_id, player_id) DO UPDATE SET
     signal=COALESCE(chess_cases.signal, excluded.signal), report=COALESCE(chess_cases.report, excluded.report)`,
@@ -294,7 +298,8 @@ export async function gameAction(ctx, uid, id, action, body) {
           }
           return null; // commit the counter, never commit an illegal position
         }
-        const spent = Math.max(0, Date.now() - Date.parse(g.updated_at));
+        const received = Date.now();
+        const spent = Math.max(0, received - Date.parse(g.updated_at));
         g[clock(g)] = Math.max(0, g[clock(g)] - spent);
         if (g[clock(g)] === 0) timeout(g);
         else {
@@ -302,6 +307,7 @@ export async function gameAction(ctx, uid, id, action, body) {
           const setting=control(g.pace);
           g[clock(g)]=setting.pool==='daily'?setting.ms:g[clock(g)]+setting.inc;
           play(g, chess, moves, move, spent);
+          if(g.rated && setting.pool!=='daily') moves.at(-1).at=iso(received);
           if(g.rated && setting.pool!=='daily' && moves.length>=11){
             const report=await focusReport(tx,g.id,uid,g.white_id===uid,moves.length);
             const repeated=report.events.filter(e=>e.kind==='hidden' && e.ms>=2000).length;
@@ -322,6 +328,7 @@ export async function gameAction(ctx, uid, id, action, body) {
     return g;
   });
   if (!game) throw bad('Недопустимый ход.');
+  if(game.black_id && (game.state==='finished' || (game.rated && JSON.parse(game.moves).length>=14))) ctx.fair?.kick();
   notify(hub, game);
   return position(game, uid);
 }

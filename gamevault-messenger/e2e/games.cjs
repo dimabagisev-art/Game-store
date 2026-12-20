@@ -179,6 +179,21 @@ const fs = require('node:fs');
     await page.click('.modal-f button:has-text("Отправить")');
     await page.waitForSelector('.toast:has-text("Жалоба отправлена")');
     console.log('OK комната, онлайн-ходы, отправка жалобы');
+    // Build a finished match outside the private room. Analyse it with the
+    // real background worker, before any user requests a game review.
+    const sky=new Client(server),nova=new Client(server);
+    await sky.register('skylark');
+    await nova.register('novastar');
+    const rated=client=>client.post('/games/start',{mode:'quick',rated:true,pace:'10+0'});
+    await rated(sky);
+    let sample=(await rated(nova)).data;
+    const moves='e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6 c2c3 e8g8 h2h3 c6b8 d2d4 b8d7 b1d2 c8b7 b3c2 f8e8'.split(' ');
+    for(const [i,lan] of moves.entries()) {
+      sample=(await (i%2?nova:sky).post('/games/'+sample.id+'/move',{move:lan,version:sample.version})).data;
+    }
+    assert.equal((await sky.post('/games/'+sample.id+'/resign',{version:sample.version})).status,200);
+    const worker=server.app.locals.ctx.fair;
+    for(let i=0;i<6 && await worker.take();i++) { /* drain coalesced jobs */ }
     await login(true);
     await page.click('.sb-head .icon-btn[title="Меню"]');
     await page.click('.menu button:has-text("Админ-панель")');
@@ -204,6 +219,21 @@ const fs = require('node:fs');
           await button('Назад');
           await page.waitForSelector('.review-game:has-text("1/2")');
           await fit('.modal:has(.review-game) .modal-b');
+          await page.keyboard.press('Escape');
+          await page.selectOption('.fp-filters select','reports');
+          await page.fill('.fp-filters input','skylark');
+          await page.press('.fp-filters input','Enter');
+          await page.click('.case-row:has-text("@skylark")');
+          await page.waitForSelector('.fair-panel:has-text("Stockfish")');
+          await fit('.fp-window .modal-b');
+          await shot('fair-report-'+viewport.width);
+          if(viewport===desktop) {
+            await button('Проверить глубже');
+            await page.waitForSelector('.toast:has-text("Анализ в очереди")');
+            assert.equal(await worker.take(),true);
+            await button('Обновить отчёт');
+            await page.waitForSelector('.fair-panel:has-text("Углублённая проверка")');
+          }
           await page.keyboard.press('Escape');
         }
         if(key==='errors'){

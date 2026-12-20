@@ -89,8 +89,8 @@ export function arenaHome(host,data,{current,showMatch,resume,home,opponent,scor
     function update() {
       selected.replaceChildren(badge(group()),h('b',{text:labels[group()]}),h('span',{text:paceLabel(pace)}));
       for(const b of choices.querySelectorAll('button')) b.setAttribute('aria-pressed',String(b.dataset.pace===pace));
-      info.textContent=rated.checked && group()!=='daily'?t('На твоём ходу фиксируем скрытие вкладки и потерю фокуса для проверки честной игры.')
-        : group()==='daily'?t('На каждый ход даётся новый срок. Можно вести до пяти партий.'):t('Результат не повлияет на Elo.');
+      info.textContent=rated.checked && group()!=='daily'?t('Для честной игры сравниваем ходы с движком и историей. На твоём ходу отмечаем скрытие вкладки и потерю фокуса.')
+        : group()==='daily'?t('Срок обновляется на каждом ходу. До пяти партий. В рейтинге сравниваем ходы с движком и историей.'):t('Результат не повлияет на Elo.');
     }
     for(const [id,values] of Object.entries(data.pools)) {
       choices.append(h('div',{class:'pace-row'},h('b',null,badge(id),labels[id]),

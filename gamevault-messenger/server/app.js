@@ -37,6 +37,7 @@ import { reportRoutes } from './routes/reports.js';
 import { adminRoutes } from './routes/admin.js';
 import { newsRoutes } from './routes/news.js';
 import { accountRoutes } from './routes/account.js';
+import { createFairWorker } from './chess-fair-worker.js';
 import { createMaintenance } from './maintenance.js';
 import { gameRoutes, gameAdminRoutes } from './routes/games.js';
 
@@ -73,6 +74,7 @@ export async function createApp({ db, cfg }) {
   const support = createSupport({ db, hub, audit });
   const walletsec = createWalletSec({ db, cfg, hub, audit, gvam, nft, economy, market2: usernames });
   const ctx = { db, cfg, events, monitor, mailer, sessions, audit, hub, rbac, sanctions, spam, calls, economy, gvam, nft, usernames, verify, support, walletsec };
+  ctx.fair = createFairWorker(db);
   ctx.imagegen = createImageGen({ db, saveImage: (...a) => ctx.studioSaveImage(...a) });
   await gvam.market();
 

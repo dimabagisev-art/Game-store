@@ -21,6 +21,7 @@ const { sessions, hub, maintenance } = app.locals;
 await sessions.cleanupExpired();
 const cleaner = setInterval(() => sessions.cleanupExpired(), 6 * 3600_000);
 cleaner.unref();
+app.locals.ctx.fair.start();
 maintenance.start(); // новости по расписанию, отложенные сообщения, напоминания, автоудаление
 
 const server = app.listen(cfg.port, '0.0.0.0', () => {
@@ -34,6 +35,7 @@ async function shutdown(signal) {
   closing = true;
   console.log(`[server] ${signal}: останавливаюсь…`);
   maintenance.stop();
+  await app.locals.ctx.fair.stop();
   await hub.close();
   server.close(async () => {
     try { await db.close(); } catch { /* ignore */ }

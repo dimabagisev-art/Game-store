@@ -1,14 +1,9 @@
-import { spawn } from 'node:child_process';
-import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
-import { createInterface } from 'node:readline';
+import { withEngine } from './chess-uci.js';
 import { Chess } from 'chess.js';
 import { HttpError } from './util.js';
 
 const pending = new Map();
 const busy = () => new HttpError(503, 'Анализ временно недоступен. Повторите позже.');
-const engine = createRequire(import.meta.url).resolve('stockfish');
-const preload = fileURLToPath(new URL('./engine-local.cjs',import.meta.url));
 const lan = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 const mate = 100000;
 
@@ -16,23 +11,7 @@ const mate = 100000;
 // history. Never send names, account IDs, env secrets or user-supplied UCI input.
 async function analyse(moves) {
   if (!moves.every(m=>lan.test(m.lan))) throw busy();
-  const proc = spawn(process.execPath,['--require',preload,engine],{
-    env:{NODE_ENV:'production'},stdio:['pipe','pipe','ignore'],
-  });
-  const kill = () => proc.kill('SIGKILL');
-  const timer = setTimeout(kill,20000);
-  proc.stdin.on('error',kill);
-  const output = createInterface({input:proc.stdout});
-  proc.once('error',()=>output.close());
-  const lines = output[Symbol.asyncIterator]();
-  async function read() {
-    const next = await lines.next();
-    if(next.done) throw busy();
-    return next.value;
-  }
-  try {
-    proc.stdin.write('uci\nsetoption name Hash value 8\nisready\n');
-    while((await read())!=='readyok') { /* UCI handshake */ }
+  return withEngine(async(write,read)=>{
     const scores=[], history=[];
     const budget = Math.min(6500,Math.floor(650000/(moves.length+1)));
     for(let i=0;i<=moves.length;i++) {
@@ -41,7 +20,7 @@ async function analyse(moves) {
         scores.push({cp:chess.isCheckmate() ? -mate : 0});
         break;
       }
-      proc.stdin.write('position startpos'+(i?' moves '+history.join(' '):'')+'\ngo nodes '+budget+'\n');
+      write('position startpos'+(i?' moves '+history.join(' '):'')+'\ngo nodes '+budget+'\n');
       let cp;
       for(;;) {
         const line = await read();
@@ -62,7 +41,7 @@ async function analyse(moves) {
       if(moves[i]) history.push(moves[i].lan);
     }
     return grade(moves,scores);
-  } finally { clearTimeout(timer); output.close(); kill(); }
+  });
 }
 
 // Arena's own approximate score. Evaluate from the mover's perspective. Use

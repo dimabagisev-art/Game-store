@@ -23,6 +23,7 @@ export function gameRoutes(ctx) {
   r.post('/:id/attention',perMinute(70),ah(async (req,res)=>res.json(await attention(ctx.db,req.user.id,req.params.id,req.body||{}))));
   r.post('/:id/report', perMinute(6), ah(async (req, res) => {
     await reportPlayer(ctx.db, req.user.id, req.params.id, req.body?.reason);
+    ctx.fair.kick();
     res.json({ ok: true });
   }));
   r.post('/:id/hint', perMinute(24), ah(async (req,res) => {
@@ -34,40 +35,88 @@ export function gameRoutes(ctx) {
   return r;
 }
 
-const caseQuery = `SELECT c.*, g.white_id, g.black_id, w.username AS white_name, b.username AS black_name,
+const caseQuery = `SELECT c.*, f.priority,f.watched,f.id AS report_id, g.white_id, g.black_id, w.username AS white_name, b.username AS black_name,
   g.result, g.state, g.reason, u.username, u.role, a.username AS reviewer
   FROM chess_cases c JOIN chess_games g ON c.game_id=g.id JOIN users u ON c.player_id=u.id
-  JOIN users w ON g.white_id=w.id JOIN users b ON g.black_id=b.id LEFT JOIN users a ON a.id=c.reviewer_id`;
+  JOIN users w ON g.white_id=w.id JOIN users b ON g.black_id=b.id LEFT JOIN users a ON a.id=c.reviewer_id
+  LEFT JOIN chess_fair_reports f ON f.game_id=c.game_id AND f.player_id=c.player_id`;
 function caseId(req) {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id < 1 || id > 2147483647) throw bad('Некорректный номер обращения.');
   return id;
 }
+const reportQuery=`SELECT f.id AS report_id,f.priority,f.watched,f.checked_at,f.finished,
+  f.game_id,f.player_id,c.id,c.signal,c.report,c.status,c.restricted_until,c.note,a.username AS reviewer,
+  g.white_id,g.black_id,g.result,g.state,g.reason,w.username AS white_name,b.username AS black_name,u.username,u.role
+  FROM chess_fair_reports f JOIN chess_games g ON f.game_id=g.id JOIN users u ON u.id=f.player_id
+  JOIN users w ON g.white_id=w.id JOIN users b ON g.black_id=b.id
+  LEFT JOIN chess_cases c ON c.game_id=f.game_id AND c.player_id=f.player_id LEFT JOIN users a ON a.id=c.reviewer_id`;
+const unrelated='g.white_id<>? AND g.black_id<>?';
 export function gameAdminRoutes(ctx) {
   const { rbac, db, hub, audit, verify } = ctx;
   const r = Router();
   r.use(requireAuth, rbac.require('games.view'));
   r.get('/', ah(async (req, res) => {
-    const filter = req.query.closed === '1' ? "c.status <> 'open'" : "c.status = 'open'";
-    const cursor = Number(req.query.before);
-    const before = Number.isInteger(cursor) && cursor > 0 && cursor <= 2147483647 ? cursor : 2147483647;
-    const items = await db.all(caseQuery + ` WHERE ${filter} AND c.id < ? ORDER BY c.id DESC LIMIT 31`, [before]);
-    const counts = await db.get(`SELECT
-      (SELECT COUNT(*) FROM chess_cases WHERE status='open') AS pending,
+    const scope=req.query.scope, reports=['reports','watch'].includes(scope);
+    const filter=reports ? (scope==='watch'?"g.state='active' AND f.finished=0 AND f.watched=1":'1=1')
+      : req.query.closed==='1'?"c.status <> 'open'":"c.status = 'open'";
+    // Open cases are triaged by score. Include the score and id in the
+    // cursor so equal scores paginate correctly, including unscored cases.
+    const triage=!reports && req.query.closed!=='1';
+    const [cursor,score]=String(req.query.before??'').split('_').map(Number);
+    const before=Number.isInteger(cursor)&&cursor>0&&cursor<=2147483647?cursor:2147483647;
+    const weight=Number.isInteger(score)&&score>=-1&&score<=100?score:101;
+    const q=String(req.query.q||'').trim().replace(/^@/,'').slice(0,40).toLowerCase();
+    const key=reports?'f.id':'c.id', uid=req.user.id;
+    const rank='COALESCE(f.priority,-1)';
+    const offset=triage?`(${rank}<? OR (${rank}=? AND ${key}<?))`:key+'<?';
+    const items=await db.all((reports?reportQuery:caseQuery)+
+      ` WHERE ${unrelated} AND ${filter} AND ${offset} ${q?'AND LOWER(u.username)=?':''}
+        ORDER BY ${triage?rank+' DESC, ':''}${key} DESC LIMIT 31`,
+      [uid,uid,...(triage?[weight,weight]:[]),before,...(q?[q]:[])]);
+    const counts=await db.get(`SELECT
+      (SELECT COUNT(*) FROM chess_cases c JOIN chess_games g ON g.id=c.game_id WHERE c.status='open' AND ${unrelated}) AS pending,
       (SELECT COUNT(*) FROM chess_games WHERE state='active' AND deadline>?) AS active,
-      (SELECT COUNT(*) FROM chess_cases WHERE status='limited' AND restricted_until>?) AS limited`, [nowIso(), nowIso()]);
-    res.json({ items: items.slice(0,30), next: items.length > 30 ? items[29].id : null, counts });
+      (SELECT COUNT(*) FROM chess_cases WHERE status='limited' AND restricted_until>?) AS limited,
+      (SELECT COUNT(*) FROM chess_fair_reports f JOIN chess_games g ON g.id=f.game_id
+        WHERE f.watched=1 AND f.finished=0 AND g.state='active' AND ${unrelated}) AS watching,
+      (SELECT COUNT(*) FROM chess_fair_jobs WHERE requested>completed) AS queued`,[uid,uid,nowIso(),nowIso(),uid,uid]);
+    const last=items[29];
+    const next=items.length<=30?null:reports?last.report_id:triage?last.id+'_'+(last.priority??-1):last.id;
+    res.json({items:items.slice(0,30),next,counts});
   }));
-  r.get('/:id', ah(async (req, res) => {
-    const item = await db.get(caseQuery + ' WHERE c.id=?', [caseId(req)]);
-    if (!item) throw new HttpError(404, 'Обращение не найдено.');
-    const g = await db.get('SELECT id, moves, white_invalid, black_invalid, rated, pace, white_id, updated_at FROM chess_games WHERE id=?', [item.game_id]);
-    if (!g) throw new HttpError(404, 'Партия не найдена.');
-    const invalid = item.white_id === item.player_id ? g.white_invalid : g.black_invalid;
+  const detail=byReport=>ah(async(req,res)=>{
+    const item=await db.get((byReport?reportQuery+' WHERE f.id=?':caseQuery+' WHERE c.id=?')+
+      ' AND '+unrelated,[caseId(req),req.user.id,req.user.id]);
+    if(!item) throw new HttpError(404,'Обращение не найдено.');
+    const g=await db.get('SELECT id,moves,white_invalid,black_invalid,rated,pace,white_id,updated_at FROM chess_games WHERE id=?',[item.game_id]);
+    if(!g) throw new HttpError(404,'Партия не найдена.');
+    const invalid=item.white_id===item.player_id?g.white_invalid:g.black_invalid;
     const moves=JSON.parse(g.moves);
     const activity=await focusReport(db,item.game_id,item.player_id,item.player_id===item.white_id,moves.length);
     const pace=await paceHistory(db,item.player_id,g);
-    res.json({ item, invalid, moves, activity, pace });
+    const record=await db.get(`SELECT f.id,f.summary,f.details,f.priority,f.checked_at,f.watched,
+      j.completed,j.requested,j.failures FROM chess_fair_jobs j
+      LEFT JOIN chess_fair_reports f ON f.game_id=j.game_id AND f.player_id=? WHERE j.game_id=?`,
+      [item.player_id,item.game_id]);
+    const fair=record?.id?{id:record.id,checked:record.checked_at,priority:record.priority,watched:!!record.watched,
+      ...JSON.parse(record.summary),...JSON.parse(record.details)}:null;
+    const queue=record && record.requested>record.completed ? (record.failures?'retry':'pending') : null;
+    res.json({item,invalid,moves:moves.map(({at,...m})=>m),activity,pace,fair,queue});
+  });
+  r.get('/reports/:id',detail(true));
+  r.get('/:id',detail(false));
+  r.post('/reports/:id/recheck',rbac.require('games.moderate'),perMinute(4),ah(async(req,res)=>{
+    const item=await db.get(reportQuery+' WHERE f.id=? AND '+unrelated,[caseId(req),req.user.id,req.user.id]);
+    if(!item) throw new HttpError(404,'Обращение не найдено.');
+    if(item.state!=='finished' || !item.finished) throw new HttpError(409,'Разбор доступен после окончания партии.');
+    const now=nowIso();
+    const {changes}=await db.run(`UPDATE chess_fair_jobs SET recheck_at=?,requested=requested+1,next_at=?,failures=0
+      WHERE game_id=? AND recheck_at IS NULL AND requested=completed`,[now,now,item.game_id]);
+    if(!changes) throw new HttpError(409,'Повторная проверка уже запрошена.');
+    await audit({actor:req.user.id,event:'admin_chess_recheck',target:item.player_id,ip:req.ip,meta:{reportId:item.report_id}});
+    ctx.fair.kick();
+    res.status(202).json({ok:true});
   }));
   r.post('/:id/decision', rbac.require('games.moderate'), perMinute(15), ah(async (req, res) => {
     const item = await db.get(caseQuery + ' WHERE c.id=?', [caseId(req)]);

@@ -17,5 +17,5 @@ export function replay(moves, color = 'w') {
     prev.disabled=!n; next.disabled=n>=moves.length;
   }
   draw(index);
-  return { preview, controls:h('div',{class:'replay-controls'},scrub,h('div',{class:'row sp'},prev,step,next)) };
+  return { preview, go:n=>draw(Math.max(0,Math.min(n,moves.length))), controls:h('div',{class:'replay-controls'},scrub,h('div',{class:'row sp'},prev,step,next)) };
 }
