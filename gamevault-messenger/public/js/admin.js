@@ -6,11 +6,16 @@ import { S } from './state.js';
 import * as A from './api.js';
 import { viewEconomy, viewGifts } from './admin-economy.js';
 import { viewGvam, viewVerify, viewSupport, viewOwner } from './admin-gvam.js';
+import { viewGameCases } from './admin-games.js';
+import { viewErrorCodes } from './admin-errors.js';
 import { viewStudio } from './studio.js';
 import { viewDashboard, viewLogs, viewCallMon, viewSystem, viewAlerts } from './admin-monitor.js';
 import { can, roleLabel, reportCategory, reportStatus, sanctionKind, durationLabel, DURATIONS, REPORT_CATEGORIES, REPORT_STATUSES, newsCategory, NEWS_CATEGORIES, fmtDt, toLocalInput, fromLocalInput } from './labels.js';
 
 const PERM_LABELS = () => ({
+  'games.view':t('Просмотр игровых жалоб'), 'games.moderate':t('Модерация сетевых шахмат'),
+  'logs.view':t('Просмотр событий'), 'logs.export':t('Экспорт событий'), 'monitor.view':t('Мониторинг системы и звонков'),
+  'alerts.view':t('Просмотр оповещений'), 'alerts.manage':t('Обработка оповещений'),
   'stats.view': t('Просмотр статистики'), 'users.view': t('Просмотр пользователей'), 'users.view_private': t('Видеть email и IP-адреса'),
   'users.block': t('Блокировка аккаунтов'), 'users.mute': t('Запрет отправки сообщений'), 'users.warn': t('Предупреждения'),
   'users.spamblock': t('Спам-блокировка'), 'users.sanction_revoke': t('Отмена наказаний'), 'users.sessions_kill': t('Завершение сеансов'),
@@ -21,6 +26,7 @@ const PERM_LABELS = () => ({
   'gifts.manage': t('Каталог подарков и выдача'), 'economy.view': t('Просмотр экономики'), 'economy.adjust': t('Начисление и списание GVC'), 'economy.settings': t('Настройки экономики'),
 });
 const EVENT_LABELS = () => ({
+  admin_game_review:t('Решение по шахматной партии'),
   login_ok: t('Вход'), login_failed: t('Неудачный вход'), login_blocked_ban: t('Вход заблокирован (бан)'), login_new_device: t('Вход с нового устройства'),
   register: t('Регистрация'), account_deleted: t('Аккаунт удалён'), password_changed: t('Смена пароля'), password_reset_requested: t('Запрос сброса пароля'),
   password_reset_done: t('Пароль сброшен'), email_verified: t('Email подтверждён'), logout_all: t('Выход на всех устройствах'), sessions_ended_others: t('Завершены другие сеансы'),
@@ -38,27 +44,89 @@ const EVENT_LABELS = () => ({
   ghost_on: t('Режим «Призрак» включён'), ghost_off: t('Режим «Призрак» выключен'),
 });
 const evLabel = (e) => EVENT_LABELS()[e] || e;
-const tabBtns = (el, defs, cur, set) => clear(el).append(...defs.map(([k, l]) => h('button', { role: 'tab', 'aria-selected': String(cur === k), onclick: () => set(k) }, l)));
 const errToast = (e) => toast(e.message, { error: true });
 const field = (label, input) => h('label', { class: 'field' }, h('span', { text: label }), input);
 const sel = (opts, value = '') => h('select', null, opts.map(([v, l]) => h('option', { value: v, selected: v === value, text: l })));
 
 export function openAdmin() {
-  const me = S.me;
-  const tabs = [
-    can(me, 'stats.view') && ['dash', t('Главная')], can(me, 'stats.view') && ['stats', t('Статистика')], can(me, 'users.view') && ['users', t('Пользователи')], can(me, 'reports.view') && ['reports', t('Жалобы')],
-    can(me, 'news.manage') && ['news', t('Новости')], can(me, 'roles.assign') && ['roles', t('Роли и права')], can(me, 'economy.view') && ['economy', t('Экономика')], can(me, 'gifts.manage') && ['gifts', t('Подарки')], can(me, 'audit.view') && ['audit', t('Журнал действий')], can(me, 'logs.view') && ['logs', t('События')], can(me, 'logs.view') && ['errors', t('Коды ошибок')], can(me, 'monitor.view') && ['callmon', t('Звонки')], can(me, 'monitor.view') && ['sys', t('Система')], can(me, 'alerts.view') && ['alerts', t('Оповещения')], can(me, 'settings.manage') && ['settings', t('Настройки')],
-    can(me, 'gvam.view') && ['gvam', 'GVAM'], can(me, 'nft.manage') && ['studio', t('Студия')], can(me, 'users.view') && ['verify', t('Верификации')], can(me, 'support.reply') && ['support', t('Поддержка')], me.role === 'owner' && ['owner', t('Владелец')],
-  ].filter(Boolean);
-  if (!tabs.length) return toast(t('Недостаточно прав.'), { error: true });
-  let tab = tabs[0][0];
-  const bar = h('div', { class: 'tabs', role: 'tablist' });
-  const pane = h('div', { class: 'stack', style: 'min-height:300px' });
-  const m = modal({ title: `${t('Админ-панель')} · ${roleLabel(me.role)}`, body: h('div', null, bar, pane), wide: true, actions: [{ label: t('Закрыть'), kind: 'sec' }] });
-  m.el.classList.add('adminbox');
-  const views = { dash: viewDashboard, errors: viewErrorCodes, logs: viewLogs, callmon: viewCallMon, sys: viewSystem, alerts: viewAlerts, stats: viewStats, users: viewUsers, reports: viewReports, news: viewNews, economy: viewEconomy, gifts: viewGifts, roles: viewRoles, audit: viewAudit, settings: viewSettings, gvam: viewGvam, studio: viewStudio, verify: viewVerify, support: viewSupport, owner: viewOwner };
-  const show = (k) => { tab = k; tabBtns(bar, tabs, tab, show); clear(pane); const target = h('div', {class:'stack'}); pane.append(target); views[k](target).catch(e => { if (!target.isConnected) return; clear(target).append(h('div', {class:'notice',text:t('Не удалось загрузить раздел')}), h('button',{class:'btn sec',onclick:()=>show(k)},t('Повторить'))); errToast(e); }); };
-  show(tab);
+  const groups = [
+    [t('Обзор'), [
+      ['dash', t('Главная'), 'stats.view','layers',viewDashboard],
+      ['stats',t('Статистика'),'stats.view','poll',viewStats],
+      ['alerts',t('Оповещения'),'alerts.view','bell',viewAlerts],
+    ]],
+    [t('Модерация'), [
+      ['users',t('Пользователи'),'users.view','users',viewUsers],
+      ['reports',t('Жалобы'),'reports.view','flag',viewReports],
+      ['games',t('Игры'),'games.view','games',viewGameCases],
+      ['verify',t('Верификации'),'users.view','check',viewVerify],
+      ['support',t('Поддержка'),'support.reply','reply',viewSupport],
+      ['news',t('Новости'),'news.manage','megaphone',viewNews],
+    ]],
+    [t('Экономика'), [
+      ['economy',t('Экономика'),'economy.view','wallet',viewEconomy],
+      ['gvam','GVAM','gvam.view','coin',viewGvam],
+      ['gifts',t('Подарки'),'gifts.manage','gift',viewGifts],
+      ['studio',t('Студия'),'nft.manage','palette',viewStudio],
+    ]],
+    [t('Диагностика'), [
+      ['sys',t('Система'),'monitor.view','screen',viewSystem],
+      ['callmon',t('Звонки'),'monitor.view','phone',viewCallMon],
+      ['errors',t('Коды ошибок'),'logs.view','search',viewErrorCodes],
+      ['logs',t('События'),'logs.view','clock',viewLogs],
+      ['audit',t('Журнал действий'),'audit.view','archive',viewAudit],
+    ]],
+    [t('Управление'), [
+      ['roles',t('Роли и права'),'roles.assign','shield',viewRoles],
+      ['settings',t('Настройки'),'settings.manage','gear',viewSettings],
+      ['owner',t('Владелец'),null,'lock',viewOwner],
+    ]],
+  ];
+  const views = new Map();
+  const bar = h('nav',{class:'tabs admin-nav','aria-label':t('Раздел админ-панели')});
+  const picker = h('select',{class:'admin-select','aria-label':t('Раздел админ-панели'),onchange:e=>show(e.target.value)});
+  const pane = h('section',{class:'admin-pane'});
+  for(const [label,items] of groups) {
+    const visible = items.filter(([, ,perm]) => perm ? can(S.me,perm) : S.me.role === 'owner');
+    if(!visible.length) continue;
+    const group = h('optgroup',{label});
+    bar.append(h('b',{class:'admin-group',text:label}));
+    for(const [key,title,,glyph,view] of visible) {
+      const button = h('button',{type:'button',dataset:{key},onclick:()=>show(key)},icon(glyph),title);
+      bar.append(button);
+      group.append(h('option',{value:key,text:title}));
+      views.set(key,{button,view,title});
+    }
+    picker.append(group);
+  }
+  if(!views.size) return toast(t('Недостаточно прав.'), {error:true});
+  const win = modal({title:t('Админ-панель')+' · '+roleLabel(S.me.role),wide:true,
+    body:h('div',{class:'admin-shell'},bar,picker,pane)});
+  win.el.classList.add('adminbox');
+  async function show(key) {
+    const {title,view} = views.get(key);
+    picker.value = key;
+    for(const [k,{button}] of views) {
+      if(k === key) button.setAttribute('aria-current','page');
+      else button.removeAttribute('aria-current');
+    }
+    const target = h('div',{class:'stack admin-view',dataset:{section:key}});
+    const loader = h('div',{class:'spinner'});
+    pane.setAttribute('aria-busy','true');
+    pane.replaceChildren(h('h2',{text:title}),loader,target);
+    pane.scrollTop = 0;
+    try { await view(target); }
+    catch(e) {
+      if(!target.isConnected) return;
+      target.replaceChildren(h('div',{class:'notice',role:'alert',text:t('Не удалось загрузить раздел')}),
+        h('button',{class:'btn sec',onclick:()=>show(key)},t('Повторить')));
+      errToast(e);
+    } finally {
+      loader.remove();
+      if(target.isConnected) pane.setAttribute('aria-busy','false');
+    }
+  }
+  show(views.keys().next().value);
 }
 
 // ---------- Обзор ----------
@@ -72,16 +140,19 @@ async function viewStats(pane) {
 
 // ---------- Пользователи ----------
 async function viewUsers(pane) {
-  let page = 1;
+  let page = 1, request = 0;
   const q = h('input', { type: 'search', placeholder: t('Имя, ID или @username'), 'aria-label': t('Поиск пользователя') });
   const st = sel([['', t('Любой статус')], ['active', t('Активные')], ['pending', t('Не подтверждены')], ['suspended', t('Приостановлены')]]);
   const ro = sel([['', t('Любая роль')], ...['owner', 'administrator', 'moderator', 'support', 'observer', 'user'].map((r) => [r, roleLabel(r)])]);
   const table = h('div');
   const pager = h('div', { class: 'row' });
   const load = async () => {
+    const sequence = ++request;
     const p = new URLSearchParams({ q: q.value.trim(), page, limit: 20 });
     if (st.value) p.set('status', st.value); if (ro.value) p.set('role', ro.value);
     const r = await A.get(`/admin/users?${p}`);
+    if (sequence !== request || !pane.isConnected) return;
+    if (!r.items.length && page>1) { page = Math.max(1,Math.ceil(r.total/r.limit)); return load(); }
     clear(table).append(h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['ID', t('Пользователь'), t('Роль'), t('Статус'), t('Регистрация'), t('Активность')].map((x) => h('th', { text: x })))),
       h('tbody', null, r.items.map((u) => h('tr', { class: 'click', tabindex: 0, onclick: () => openUser(u.id, load), onkeydown: (e) => e.key === 'Enter' && openUser(u.id, load) },
         h('td', { text: u.id }), h('td', null, h('b', { text: u.displayName }), h('div', { class: 'hint', text: '@' + u.username + (u.email ? ' · ' + u.email : '') })),
@@ -89,10 +160,10 @@ async function viewUsers(pane) {
         h('td', { text: fmtDt(u.createdAt) }), h('td', { text: u.online ? t('в сети') : fmtDt(u.lastSeenAt) }))))));
     if (!r.items.length) table.append(h('div', { class: 'empty', text: t('Никого не найдено') }));
     const pages = Math.max(1, Math.ceil(r.total / r.limit));
-    clear(pager).append(h('button', { class: 'btn small sec', disabled: page <= 1, onclick: () => { page--; load(); } }, '‹'), h('span', { class: 'hint', text: t('Стр. {p} из {n} · всего {total}', { p: page, n: pages, total: r.total }) }), h('button', { class: 'btn small sec', disabled: page >= pages, onclick: () => { page++; load(); } }, '›'));
+    clear(pager).append(h('button', { class: 'btn small sec', disabled: page <= 1, onclick: () => { page--; load().catch(errToast); } }, '‹'), h('span', { class: 'hint', text: t('Стр. {p} из {n} · всего {total}', { p: page, n: pages, total: r.total }) }), h('button', { class: 'btn small sec', disabled: page >= pages, onclick: () => { page++; load().catch(errToast); } }, '›'));
   };
   let tm; const reload = () => { page = 1; load().catch(errToast); };
-  q.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(reload, 300); });
+  q.addEventListener('input', () => { request++; clearTimeout(tm); tm = setTimeout(reload, 300); });
   st.onchange = ro.onchange = reload;
   pane.append(h('div', { class: 'row', style: 'flex-wrap:wrap' }, q, st, ro), table, pager);
   await load();
@@ -104,7 +175,7 @@ async function openUser(id, onChange) {
   async function draw() {
     const r = await A.get(`/admin/users/${id}`);
     const u = r.user;
-    const reload = async () => { await draw(); onChange?.(); };
+    const reload = async () => { await draw(); await onChange?.(); };
     const act = (fn, ok) => async () => { try { await fn(); if (ok) toast(ok); if (body.isConnected) await reload(); } catch (e) { errToast(e); } };
     clear(body);
     body.append(
@@ -121,7 +192,9 @@ async function openUser(id, onChange) {
     // выдача наказания
     const kinds = [['warn', 'users.warn'], ['mute', 'users.mute'], ['spam', 'users.spamblock'], ['ban', 'users.block']].filter(([, p]) => can(S.me, p)).map(([k]) => [k, sanctionKind(k)]);
     const target = u.role;
-    if (kinds.length && u.id !== S.me.id && u.role !== 'owner') {
+    const order = ['user','observer','support','moderator','administrator','owner'];
+    const lower = u.id !== S.me.id && order.includes(target) && order.indexOf(target) < order.indexOf(S.me.role);
+    if (kinds.length && lower) {
       const kind = sel(kinds);
       const dur = sel(DURATIONS.filter((d) => d !== 'permanent' || can(S.me, 'sanctions.permanent')).map((d) => [d, durationLabel(d)]), '24h');
       const reason = h('input', { maxlength: 300, placeholder: t('Причина (обязательно, её увидит пользователь)') });
@@ -131,9 +204,9 @@ async function openUser(id, onChange) {
     } else if (u.role !== 'user') body.append(h('div', { class: 'hint', text: t('Сотрудников с равными или более высокими правами наказывать нельзя.') + ` (${roleLabel(target)})` }));
     // действия
     const row = h('div', { class: 'row', style: 'flex-wrap:wrap' });
-    if (can(S.me, 'users.sessions_kill') && u.id !== S.me.id) row.append(h('button', { class: 'btn small sec', onclick: act(async () => { if (await confirmBox(t('Завершить все сеансы?'), t('Пользователь будет разлогинен на всех устройствах.'), { ok: t('Завершить') })) await A.post(`/admin/users/${id}/logout-all`); }, '') }, t('Завершить все сеансы')));
-    if (can(S.me, 'settings.manage')) row.append(h('button', { class: 'btn small sec', onclick: async () => { try { const l = await A.post(`/admin/users/${id}/reset-link`); modal({ title: t('Ссылка для сброса пароля'), body: h('div', { class: 'stack' }, h('p', { class: 'hint', text: t('Действует {n} мин. Передайте пользователю по защищённому каналу.', { n: l.expiresInMinutes }) }), h('input', { readOnly: true, value: l.link, onfocus: (e) => e.target.select() })), actions: [{ label: t('Закрыть'), kind: 'sec' }] }); } catch (e) { errToast(e); } } }, t('Ссылка сброса пароля')));
-    if (can(S.me, 'users.block') && u.id !== S.me.id && u.role !== 'owner') row.append(h('button', { class: 'btn small danger', onclick: act(async () => { const ra = await reauthBox(t('Удалить аккаунт?'), t('Аккаунт будет удалён без возможности восстановления.'), { danger: true, ok: t('Удалить'), reason: true }); if (ra) { await A.del(`/admin/users/${id}`, ra); m.close(); onChange?.(); } }, '') }, t('Удалить аккаунт')));
+    if (can(S.me, 'users.sessions_kill') && lower) row.append(h('button', { class: 'btn small sec', onclick: act(async () => { if (await confirmBox(t('Завершить все сеансы?'), t('Пользователь будет разлогинен на всех устройствах.'), { ok: t('Завершить') })) await A.post(`/admin/users/${id}/logout-all`); }, '') }, t('Завершить все сеансы')));
+    if (can(S.me, 'settings.manage') && lower) row.append(h('button', { class: 'btn small sec', onclick: async () => { try { const l = await A.post(`/admin/users/${id}/reset-link`); modal({ title: t('Ссылка для сброса пароля'), body: h('div', { class: 'stack' }, h('p', { class: 'hint', text: t('Действует {n} мин. Передайте пользователю по защищённому каналу.', { n: l.expiresInMinutes }) }), h('input', { readOnly: true, value: l.link, onfocus: (e) => e.target.select() })), actions: [{ label: t('Закрыть'), kind: 'sec' }] }); } catch (e) { errToast(e); } } }, t('Ссылка сброса пароля')));
+    if (can(S.me, 'users.block') && can(S.me, 'sanctions.permanent') && lower) row.append(h('button', { class: 'btn small danger', onclick: act(async () => { const ra = await reauthBox(t('Удалить аккаунт?'), t('Аккаунт будет удалён без возможности восстановления.'), { danger: true, ok: t('Удалить'), reason: true }); if (ra) { await A.del(`/admin/users/${id}`, ra); m.close(); await onChange?.(); } }, '') }, t('Удалить аккаунт')));
     if (can(S.me, 'roles.assign') && u.id !== S.me.id && u.role !== 'owner') {
       const rs = sel(['administrator', 'moderator', 'support', 'observer', 'user'].map((x) => [x, roleLabel(x)]), u.role);
       row.append(rs, h('button', { class: 'btn small', onclick: act(async () => { const ra = await reauthBox(t('Изменить роль?'), `${t('Новая роль')}: ${roleLabel(rs.value)}`); if (ra) { await A.post(`/admin/users/${id}/role`, { role: rs.value, password: ra.password }); toast(t('Роль изменена')); } }, '') }, t('Назначить роль')));
@@ -190,7 +263,7 @@ async function openReport(id, onChange) {
   modal({ title: `${t('Обращение')} №${id}`, body, wide: true, actions: [{ label: t('Закрыть'), kind: 'sec' }] });
   async function draw() {
     const { report: r, events, sanctions } = await A.get(`/admin/reports/${id}`);
-    const reload = async () => { await draw(); onChange?.(); };
+    const reload = async () => { await draw(); await onChange?.(); };
     const act = (fn, ok) => async () => { try { await fn(); if (ok) toast(ok); await reload(); } catch (e) { errToast(e); } };
     clear(body).append(
       h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, h('b', { text: reportCategory(r.category) }), h('span', { class: `chip st-${r.status}`, text: reportStatus(r.status) }), r.assignee ? h('span', { class: 'chip', text: t('Ответственный: {name}', { name: r.assignee }) }) : h('span', { class: 'chip', text: t('Не назначено') })),
@@ -285,20 +358,25 @@ function editNews(p, done) {
 
 // ---------- Роли и права (только владелец) ----------
 async function viewRoles(pane) {
-  const { roles, perms } = await A.get('/admin/roles');
+  const { roles, perms, observerAllowed } = await A.get('/admin/roles');
   const labels = PERM_LABELS();
   const edit = ['administrator', 'moderator', 'support', 'observer'];
   const state = Object.fromEntries(edit.map((r) => [r, new Set(roles[r])]));
   const tbl = h('table', { class: 'tbl' }, h('thead', null, h('tr', null, h('th', { text: t('Право') }), edit.map((r) => h('th', { text: roleLabel(r) })))),
     h('tbody', null, perms.filter((p) => p !== 'roles.assign').map((p) => h('tr', null, h('td', { text: labels[p] || p }),
-      edit.map((r) => h('td', null, h('input', { type: 'checkbox', checked: state[r].has(p), 'aria-label': `${roleLabel(r)}: ${labels[p] || p}`, onchange: (e) => { e.target.checked ? state[r].add(p) : state[r].delete(p); } })))))));
+      edit.map((r) => h('td', null, h('input', { type: 'checkbox', checked: state[r].has(p), disabled:r==='observer' && !observerAllowed.includes(p), 'aria-label': `${roleLabel(r)}: ${labels[p] || p}`, onchange: (e) => { e.target.checked ? state[r].add(p) : state[r].delete(p); } })))))));
   const staffBox = h('div', { class: 'stack' });
   const drawStaff = async () => {
     const { items } = await A.get('/admin/staff');
     clear(staffBox).append(...items.map((u) => h('div', { class: 'setrow' }, h('div', null, h('b', { text: u.displayName }), h('span', { class: 'hint', text: ` @${u.username}` })), h('span', { class: 'chip', text: roleLabel(u.role) }))));
   };
-  pane.append(h('div', { class: 'notice' }, t('Владелец всегда имеет все права. Право «Управление ролями», журнал и настройки сервера принадлежат только владельцу; назначать роли можно в профиле пользователя.')), tbl,
-    h('button', { class: 'btn', onclick: async () => { try { const ra = await reauthBox(t('Сохранить права ролей?'), t('Изменятся права всех сотрудников выбранных ролей.')); if (!ra) return; for (const r of edit) await A.put(`/admin/roles/${r}`, { perms: [...state[r]], password: ra.password }); toast(t('Права сохранены')); } catch (e) { errToast(e); } } }, t('Сохранить права')),
+  pane.append(h('div', { class: 'notice' }, t('Владелец имеет все права. Наблюдателю доступен только просмотр. Роль можно назначить в профиле пользователя.')), tbl,
+    h('button', { class: 'btn', onclick: async () => { try { const ra = await reauthBox(t('Сохранить права ролей?'), t('Изменятся права всех сотрудников выбранных ролей.')); if (!ra) return; for (const r of edit) {
+        const selected = [...state[r]];
+        if (roles[r].length===selected.length && roles[r].every(p=>state[r].has(p))) continue;
+        const saved = await A.put(`/admin/roles/${r}`, { perms:selected, password: ra.password });
+        roles[r] = saved.perms;
+      } toast(t('Права сохранены')); } catch (e) { errToast(e); } } }, t('Сохранить права')),
     h('h3', { text: t('Сотрудники') }), staffBox);
   await drawStaff();
 }
@@ -338,41 +416,4 @@ async function viewSettings(pane) {
     h('div', { class: 'hint', text: t('Эти данные показываются пользователям в политике конфиденциальности: кто оператор данных и куда писать по вопросам персональных данных и жалобам.') }),
     field(t('Контактный e-mail'), mail), field(t('Оператор данных'), oper),
     h('button', { class: 'btn', onclick: async () => { try { await A.put('/admin/settings', { registration_enabled: reg.value, announcement: ann.value, contact_email: mail.value, operator_name: oper.value }); toast(t('Сохранено')); } catch (e) { errToast(e); } } }, t('Сохранить')));
-}
-
-async function viewErrorCodes(pane) {
-  const codes = [
-    ['400', 'Некорректный запрос', 'Проверить введённые данные'],
-    ['401', 'Требуется авторизация', 'Войти повторно'],
-    ['403', 'Доступ запрещён', 'Проверить права и повторную авторизацию'],
-    ['404', 'Объект не найден', 'Обновить список'],
-    ['409', 'Конфликт состояния', 'Обновить данные перед повтором'],
-    ['429', 'Слишком много запросов', 'Подождать перед повтором'],
-    ['500', 'Ошибка сервера', 'Проверить системный журнал'],
-    ['503', 'Сервис недоступен', 'Проверить сервер и базу данных'],
-    ['MIC_PERMISSION_DENIED', 'Нет доступа к микрофону', 'Проверить разрешения браузера'],
-    ['CAMERA_PERMISSION_DENIED', 'Нет доступа к камере', 'Проверить разрешения браузера'],
-    ['DEVICE_NOT_FOUND', 'Устройство не найдено', 'Проверить подключение устройства'],
-    ['DEVICE_BUSY', 'Устройство занято', 'Закрыть другие приложения'],
-    ['NETWORK_ERROR', 'Ошибка сети', 'Проверить подключение'],
-    ['SIGNALING_ERROR', 'Ошибка сигнализации', 'Проверить WebSocket'],
-    ['ICE_CONNECTION_FAILED', 'Ошибка WebRTC', 'Проверить сеть и TURN'],
-    ['CALL_TIMEOUT', 'Время ожидания истекло', 'Проверить доступность собеседника'],
-    ['CALL_REJECTED', 'Вызов отклонён', 'Не является сбоем сервера'],
-    ['UNSUPPORTED_BROWSER', 'Браузер не поддерживает звонки', 'Использовать актуальный браузер и HTTPS'],
-    ['MEDIA_ERROR', 'Ошибка доступа к медиоустройству', 'Проверить устройство и разрешения'],
-    ['MIC_NOT_WORKING', 'Микрофон не работает', 'Проверить настройки устройства'],
-    ['offline', 'Нет соединения с сервером', 'Проверить сеть']
-  ];
-  const search = h('input', {type:'search', placeholder:t('Поиск по коду или описанию'), 'aria-label':t('Поиск по коду или описанию')});
-  const list = h('div', {class:'stack'});
-  const draw = () => {
-    const q = search.value.trim().toLowerCase();
-    const rows = codes.filter(r => [r[0], ...r.slice(1).map(x=>t(x))].join(' ').toLowerCase().includes(q));
-    clear(list).append(...rows.map(([code, meaning, fix]) => h('div', {class:'setrow', style:'overflow-wrap:anywhere;align-items:flex-start'}, h('div', null, h('b', {text:code}), h('div', {text:t(meaning)}), h('div', {class:'hint',text:t(fix)})))));
-    if (!rows.length) list.append(h('div', {class:'empty',text:t('Ничего не найдено')}));
-  };
-  search.addEventListener('input', draw);
-  pane.append(h('h3',{text:t('Коды ошибок')}), search, list);
-  draw();
 }

@@ -177,6 +177,7 @@ function scheduleReconnect() {
 
 async function handleEvent(ev) {
   switch (ev.t) {
+    case 'chess': return emit('chess', ev);
     case 'message': return C.onMessage(ev.convId, ev.message);
     case 'edited': return C.onEdited(ev.convId, ev.message);
     case 'deleted': return C.onDeleted(ev.convId, ev.messageId);

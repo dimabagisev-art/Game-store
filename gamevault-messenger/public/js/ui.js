@@ -20,6 +20,9 @@ export const clear = (el) => { while (el.firstChild) el.removeChild(el.firstChil
 
 // ---------- Иконки (статичные SVG, строятся через DOM) ----------
 const ICONS = {
+  layers: 'M12 3L2 8L12 13L22 8ZM2 12L12 17L22 12M2 16L12 21L22 16',
+  anchor: 'M12 8a3 3 0 1 0 0-6a3 3 0 1 0 0 6V22M7 11H17M2 14Q3 21 12 22Q21 21 22 14M2 14L6 16M22 14L18 16',
+  games: 'M8 6h8q4 0 5 6l1 5c0 3-3 4-5 2l-3-3h-4l-3 3c-2 2-5 1-5-2l1-5q1-6 5-6zM6 11h4M8 9v4M15 12h.2M18 10h.2',
   flip: 'M4 4v5h5M20 20v-5h-5M5.5 15a7.5 7.5 0 0 0 13 2.5M18.5 9A7.5 7.5 0 0 0 5.5 6.5',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3',
   menu: 'M4 6h16M4 12h16M4 18h16',

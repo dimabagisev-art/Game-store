@@ -46,13 +46,16 @@ export const PERMS = [
   'monitor.view',        // мониторинг звонков и системы
   'alerts.view',         // оповещения
   'alerts.manage',       // отметить оповещение как обработанное
+  'games.view',
+  'games.moderate',
 ];
 
 /** Роль «Наблюдатель» только читает: ей можно выдавать лишь права из этого списка (проверяется на сервере). */
-export const OBSERVER_ALLOWED = ['stats.view', 'users.view', 'reports.view', 'audit.view', 'logs.view', 'monitor.view', 'alerts.view', 'economy.view', 'gvam.view'];
+export const OBSERVER_ALLOWED = ['stats.view', 'users.view', 'reports.view', 'audit.view', 'logs.view', 'monitor.view', 'alerts.view', 'economy.view', 'gvam.view', 'games.view'];
 
 export const DEFAULT_PERMS = {
   administrator: [
+    'games.view', 'games.moderate',
     'stats.view', 'users.view', 'users.view_private', 'users.block', 'users.mute', 'users.warn', 'users.spamblock',
     'users.sanction_revoke', 'users.sessions_kill', 'sanctions.permanent',
     'reports.view', 'reports.handle', 'reports.assign', 'reports.reply', 'appeals.handle', 'news.manage',
@@ -60,6 +63,7 @@ export const DEFAULT_PERMS = {
     'logs.view', 'logs.export', 'monitor.view', 'alerts.view', 'alerts.manage',
   ],
   moderator: [
+    'games.view', 'games.moderate',
     'stats.view', 'users.view', 'users.mute', 'users.warn', 'users.spamblock',
     'reports.view', 'reports.handle', 'reports.reply', 'support.reply', 'alerts.view',
   ],

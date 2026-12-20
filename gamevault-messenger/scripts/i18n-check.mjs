@@ -37,7 +37,7 @@ export function serverKeys() {
   }
   return { keys, dynamic };
 }
-async function dict(lang) { return (await import(`../public/js/i18n-${lang}.js`))[lang.toUpperCase()]; }
+async function dict(lang) { return (await import('../public/js/i18n.js')).LANGUAGES.find(l=>l.code === lang).dict; }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const c = clientKeys(); const { keys: s, dynamic } = serverKeys();

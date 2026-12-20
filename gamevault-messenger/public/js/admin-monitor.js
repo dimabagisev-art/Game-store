@@ -21,17 +21,18 @@ const badge = (level, text) => h('span', { class: `lvl lvl-${level}`, text });
 
 const eventTitle = (e) => {
   const names = {
-    'audit:admin_reauth_failed': 'Неудачная повторная авторизация администратора',
-    'audit:admin_delete_user': 'Аккаунт удалён администратором',
-    'audit:login_failed': 'Неудачный вход',
-    'audit:register': 'Регистрация',
-    unauthorized: 'Отказано в доступе',
-    api_error: 'Ошибка API',
-    db_error: 'Ошибка базы данных',
-    call_error: 'Ошибка звонка',
-    logs_access: 'Просмотр журнала'
+    'audit:admin_game_review':t('Решение по шахматной партии'),
+    'audit:admin_reauth_failed': t('Неудачная повторная авторизация администратора'),
+    'audit:admin_delete_user': t('Аккаунт удалён администратором'),
+    'audit:login_failed': t('Неудачный вход'),
+    'audit:register': t('Регистрация'),
+    unauthorized: t('Отказано в доступе'),
+    api_error: t('Ошибка API'),
+    db_error: t('Ошибка базы данных'),
+    call_error: t('Ошибка звонка'),
+    logs_access: t('Просмотр журнала')
   };
-  return Object.hasOwn(names, e.type) ? t(names[e.type]) : e.summary || e.type;
+  return Object.hasOwn(names, e.type) ? names[e.type] : e.summary || e.type;
 };
 const stat = (label, value, cls = '') => h('div', { class: `stat ${cls}` }, h('b', { text: String(value ?? NA()) }), h('span', { text: label }));
 const stats = (items) => h('div', { class: 'stats' }, items.map(([l, v, c]) => stat(l, v, c)));
@@ -50,8 +51,8 @@ export async function viewDashboard(pane) {
   pane.append(stats(items));
   if (d.health) {
     pane.append(h('h3', { text: t('Состояние') }), h('div', { class: 'rows' },
-      h('div', { class: 'row sp' }, h('span', { text: t('Сервер') }), h('span', null, panelOk(d.health.server), ' ', h('span', { class: 'hint', text: `${t('работает')} ${uptime(d.health.uptimeSec)}` }))),
-      h('div', { class: 'row sp' }, h('span', { text: 'Neon PostgreSQL' }), h('span', null, panelOk(d.health.database), ' ', h('span', { class: 'hint', text: `${t('ответ')} ${d.health.databasePingMs} ${t('мс')}` }))),
+      h('div', { class: 'row sp' }, h('span', { text: t('Сервер') }), h('span', null, panelOk(d.health.server), ' ', h('span', { class: 'hint', text: uptime(d.health.uptimeSec) }))),
+      h('div', { class: 'row sp' }, h('span', { text: d.health.databaseKind || NA() }), h('span', null, panelOk(d.health.database), ' ', h('span', { class: 'hint', text: val(d.health.databasePingMs, ' '+t('мс')) }))),
       h('div', { class: 'row sp' }, h('span', { text: 'WebSocket' }), h('span', null, h('span', { class: 'hint', text: val(d.health.websocket) + ' ' + t('соединений') })))));
   }
   if (d.security) {
@@ -134,7 +135,7 @@ export async function viewLogs(pane) {
 }
 
 // ---------- Мониторинг звонков ----------
-const CALL_CODES = () => ({
+export const CALL_CODES = () => ({
   MIC_PERMISSION_DENIED: t('Запрещён доступ к микрофону'), CAMERA_PERMISSION_DENIED: t('Запрещён доступ к камере'), DEVICE_NOT_FOUND: t('Устройство не найдено'), DEVICE_BUSY: t('Устройство занято другим приложением'),
   NETWORK_ERROR: t('Проблема с сетью'), SIGNALING_ERROR: t('Ошибка сигнализации'), ICE_CONNECTION_FAILED: t('Не удалось установить соединение (ICE)'), CALL_TIMEOUT: t('Нет ответа'), CALL_REJECTED: t('Отклонён'),
   UNSUPPORTED_BROWSER: t('Браузер не поддерживает звонки'), MEDIA_ERROR: t('Ошибка медиа'), MIC_NOT_WORKING: t('Микрофон не работает'),
@@ -170,7 +171,7 @@ export async function viewSystem(pane) {
         [t('Загрузка CPU процесса'), val(s.cpu.processPercent, '%')], [t('Нагрузка системы (1 мин)'), val(s.cpu.load1)], [t('Задержка цикла событий'), `${s.eventLoop.lagMs} ${t('мс')}`], [t('Версия Node'), s.server.node]]),
       h('h3', { text: 'WebSocket' }), stats([[t('Соединений'), s.websocket.connections], [t('Пользователей онлайн'), s.websocket.users]]),
       h('h3', { text: s.database.kind }),
-      stats([[t('Состояние'), s.database.ok ? t('Работает') : t('Нет ответа'), s.database.ok ? '' : 'bad'], [t('Ответ сейчас'), `${s.database.pingMs} ${t('мс')}`], [t('Средний ответ (10 мин)'), val(s.database.avgMs10m, ` ${t('мс')}`)],
+      stats([[t('Состояние'), s.database.ok ? t('Работает') : t('Нет ответа'), s.database.ok ? '' : 'bad'], [t('Ответ сейчас'), val(s.database.pingMs, ' '+t('мс'))], [t('Средний ответ (10 мин)'), val(s.database.avgMs10m, ` ${t('мс')}`)],
         [t('Сбоев за 10 мин'), s.database.failures10m, s.database.failures10m ? 'warn' : ''], [t('Размер базы'), bytes(s.database.sizeBytes)], [t('Лимит плана'), bytes(s.database.limitBytes)]]),
       h('h3', { text: t('API') }),
       stats([[t('Запросов за 5 мин'), a5.requests], [t('Ошибок 5xx за 5 мин'), a5.errors5xx, a5.errors5xx ? 'warn' : ''], [t('Среднее время ответа (5 мин)'), val(a5.avgMs, ` ${t('мс')}`)], [t('Медленных (>1,5 с) за час'), a60.slow], [t('Отказов в доступе за час'), a60.denied]]),

@@ -18,6 +18,11 @@ for (const kind of ['sqlite', 'pg']) {
     assert.equal((await owner.login('admin@example.com', PW)).status, 200);
     owner.id = (await owner.get('/auth/me')).data.user.id;
     const [obs, mod, alice, bob, user] = [await mk('observer1'), await mk('moder1'), await mk('alice'), await mk('bobby'), await mk('plain')];
+    await t.test('ошибка контактного e-mail не оставляет частично сохранённых настроек',async () => {
+      const initial = (await owner.get('/admin/settings')).data.settings;
+      assert.equal((await owner.put('/admin/settings',{announcement:'test',registration_enabled:'0',contact_email:'wrong'})).status,400);
+      assert.deepEqual((await owner.get('/admin/settings')).data.settings,initial);
+    });
     const setRole = (c, role) => owner.post(`/admin/users/${c.id}/role`, { role, password: PW });
 
     await t.test('повторный пароль: без него роль не меняется, с ним — меняется', async () => {

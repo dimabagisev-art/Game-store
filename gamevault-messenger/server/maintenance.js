@@ -15,6 +15,7 @@ import { notifyDueNews } from './routes/news.js';
  * Каждая задача изолирована: сбой одной не останавливает остальные.
  */
 import { IP_REMOVED } from './audit.js';
+import { expireGames } from './games.js';
 
 export function createMaintenance(ctx) {
   const { db, hub, sanctions, spam, cfg, audit } = ctx;
@@ -166,6 +167,7 @@ export function createMaintenance(ctx) {
       await safe('reminders', fireReminders);
       await safe('ttl', purgeTtl);
       await safe('sanctions', sanctionExpiry);
+      await safe('games', () => expireGames(ctx));
       await safe('gvam_rate', () => ctx.gvam?.tick());
       await safe('db_ping', () => ctx.monitor?.pingDb());
       if (Date.now() - lastAlerts > 60_000) { lastAlerts = Date.now(); await safe('alerts', () => ctx.monitor?.evaluate()); }
@@ -174,6 +176,10 @@ export function createMaintenance(ctx) {
         await safe('spam', () => spam.cleanup());
         await safe('retention', purgeRetention);
         await safe('eventlog_prune', () => ctx.events?.prune());
+        await safe('games_purge', () => db.run(
+          "DELETE FROM chess_games WHERE state = 'finished' AND updated_at < ? AND NOT EXISTS (SELECT 1 FROM chess_cases WHERE game_id = chess_games.id AND restricted_until > ?)",
+          [new Date(Date.now() - 30 * 86400_000).toISOString(), nowIso()]
+        ));
         await safe('support_purge', () => ctx.support?.purge(cfg?.retentionDays || 90));
       }
     } finally {

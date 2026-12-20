@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import pkg from '../../package.json' with { type: 'json' };
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { HttpError, ah, bad, nowIso } from '../util.js';
@@ -193,7 +194,7 @@ export function socialAdminRoutes(ctx) {
     if (req.user.role !== 'owner') throw new HttpError(403, 'Только для владельца.');
     const c = async (sql, p = []) => Number((await db.get(sql, p)).n);
     res.json({
-      version: '1.3.0', uptimeSec: Math.round(process.uptime()), node: process.version, db: cfg.databaseUrl ? 'postgres' : 'sqlite',
+      version: pkg.version, uptimeSec: Math.round(process.uptime()), node: process.version, db: cfg.databaseUrl ? 'postgres' : 'sqlite',
       counts: { users: await c(`SELECT COUNT(*) AS n FROM users WHERE status != 'deleted'`), staff: await c(`SELECT COUNT(*) AS n FROM users WHERE role != 'user'`), verified: await c('SELECT COUNT(*) AS n FROM verifications'), nft: await c('SELECT COUNT(*) AS n FROM nft_items'), openSupport: await c(`SELECT COUNT(*) AS n FROM support_threads WHERE status = 'open'`), pendingVerify: await c(`SELECT COUNT(*) AS n FROM verification_requests WHERE status = 'pending'`), ownerReports: await c(`SELECT COUNT(*) AS n FROM reports WHERE route = 'owner' AND status IN ('new','reviewing')`) },
       imagegen: { configured: !!(process.env.IMAGEGEN_PROVIDER && process.env.IMAGEGEN_PROVIDER !== 'none' && process.env.IMAGEGEN_KEY) },
     });

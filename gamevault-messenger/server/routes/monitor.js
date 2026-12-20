@@ -88,7 +88,7 @@ export function monitorRoutes(ctx) {
     };
     if (canMon) {
       const s = await monitor.system();
-      out.health = { server: s.server.ok, database: s.database.ok, databasePingMs: s.database.pingMs, websocket: s.websocket.connections, uptimeSec: s.server.uptimeSec };
+      out.health = { server: s.server.ok, database: s.database.ok, databaseKind: s.database.kind, databasePingMs: s.database.pingMs, websocket: s.websocket.connections, uptimeSec: s.server.uptimeSec };
     }
     if (canLogs) {
       const sec = await db.all(

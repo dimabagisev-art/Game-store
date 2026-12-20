@@ -3,8 +3,8 @@
 // ВАЖЛИВО: кожне твердження тут має відповідати коду (див. docs/LEGAL_REVIEW_RU.md). Не додавайте обіцянок, яких код не виконує.
 // Правило синхронізації: в обох мовах однакова кількість розділів і абзаців; змінюючи один — змінюйте й інший.
 
-export const POLICY_VERSION = '3.0';
-export const POLICY_DATE = '2026-12-14';
+export const POLICY_VERSION = '3.1';
+export const POLICY_DATE = '2026-12-20';
 
 /**
  * @param {'uk'|'en'} lang
@@ -30,6 +30,7 @@ const UK = (d, m, email, operator) => [
     'Повідомлення, файли, зображення та голосові повідомлення: зберігаються на сервері лише в зашифрованому вигляді (наскрізне шифрування). Сюди ж належать зашифровані відкладені повідомлення та нагадування.',
     'Метадані листування: відправник, чат, час, порядковий номер і розмір повідомлення, тип (зміст чи службова дія — редагування, реакція, закріплення), позначки редагування та видалення, позиції доставки та прочитання (залежно від ваших налаштувань приватності).',
     'Ключі: публічні ключі шифрування та резервна копія ключів, яку ваш пристрій шифрує вашою парольною фразою до відправлення; сервер бачить лише зашифрований блок.',
+    'Ігри. Сервер зберігає учасників, позиції, ходи й час шахових партій, вибір бота та тренера, скарги, сигнали автоматичної перевірки й рішення модераторів. Працівники з відповідними правами можуть переглядати партії, що потрапили на перевірку. Завершені партії та пов’язані звернення очищаються після 30 днів, коли обмеження вже не діє. Запис рішення в журналі дій зберігається за правилами цього журналу. Рекорд гри «Імпульс» та налаштування тренування зберігаються у браузері.',
     `Дзвінки: історія дзвінків (учасники, час, голос чи відео, статус, тривалість, причина завершення). Аудіо та відео передаються напряму між пристроями (WebRTC) і не записуються та не зберігаються Сервісом. Для встановлення з’єднання використовується сервер STUN (за замовчуванням публічний сервер Google, stun.l.google.com), а за налаштування — TURN-сервер; такий сервер і ваш співрозмовник можуть бачити вашу IP-адресу під час з’єднання.`,
     'Подарунки та GVC: баланс гаманця, історія операцій, отримані й надіслані подарунки, короткі повідомлення до подарунків (вони не мають наскрізного шифрування).',
     'Звернення та модерація: скарги, пояснення та уривки переписки, які ви самі вирішили додати до скарги (вони передаються серверу у відкритому вигляді), рішення модераторів, попередження й обмеження, апеляції.',
@@ -104,6 +105,7 @@ const EN = (d, m, email, operator) => [
     'Messages, files, images and voice messages: stored on the server only in encrypted form (end-to-end encryption). This includes encrypted scheduled messages and reminders.',
     'Conversation metadata: sender, chat, time, sequence number and size of a message, type (content or a service action such as edit, reaction or pin), edit and deletion markers, delivery and read positions (depending on your privacy settings).',
     'Keys: public encryption keys and the key backup that your device encrypts with your passphrase before sending; the server sees only the encrypted blob.',
+    'Games. The server stores players, positions, chess moves and timing, bot and coach choices, reports, automated review signals and moderator decisions. Authorized staff can review flagged games. Completed games and related cases are cleared after 30 days once any restriction has expired. The decision in the audit log follows the retention rules for that log. Your Pulse high score and training preferences are stored in your browser.',
     'Calls: call history (participants, time, voice or video, status, duration, end reason). Audio and video go directly between devices (WebRTC) and are not recorded or stored by the Service. To set up the connection a STUN server is used (by default Google’s public server, stun.l.google.com) and, if configured, a TURN server; such a server and your counterpart can see your IP address during the connection.',
     'Gifts and GVC: wallet balance, transaction history, gifts received and sent, short messages attached to gifts (these are not end-to-end encrypted).',
     'Reports and moderation: reports, explanations and conversation excerpts that you yourself chose to attach to a report (sent to the server in readable form), moderator decisions, warnings and restrictions, appeals.',

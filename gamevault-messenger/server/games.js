@@ -1,0 +1,270 @@
+import { Chess } from 'chess.js';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { HttpError, bad, nowIso } from './util.js';
+import { isUniqueViolation } from './db.js';
+import { bots, coaches, botMove, guidance, gain, pairSummary } from './chess-coach.js';
+import { isBlockedEither } from './users.js';
+
+const iso = ms => new Date(ms).toISOString();
+const conflict = () => new HttpError(409, 'Позиция изменилась. Обновите партию.');
+const missing = () => new HttpError(404, 'Партия не найдена.');
+const lookup = `SELECT g.*, w.username AS white_name, b.username AS black_name FROM chess_games g
+  JOIN users w ON w.id = g.white_id LEFT JOIN users b ON b.id = g.black_id`;
+const seats = g => [g.white_id, g.black_id].filter(Boolean);
+const side = (g, uid) => uid === g.white_id ? (g.human_side || 'w') : uid === g.black_id ? 'b' : null;
+const turn = g => g.fen.split(' ')[1];
+const clock = g => turn(g) === 'w' ? 'white_ms' : 'black_ms';
+const notify = (hub, g) => hub.emit(seats(g), { t: 'chess', id: g.id, version: g.version, state: g.state });
+const get = (db, id) => db.get(lookup + ' WHERE g.id = ?', [id]);
+const active = (db, uid) => db.get(lookup + ' JOIN chess_seats s ON s.game_id = g.id WHERE s.user_id = ?', [uid]);
+export const restriction = async (db, uid) => (await db.get(
+  "SELECT MAX(restricted_until) AS until_at FROM chess_cases WHERE player_id = ? AND status = 'limited' AND restricted_until > ?",
+  [uid, nowIso()])).until_at;
+
+function summary(g, uid) {
+  return { id: g.id, state: g.state, mode: g.mode, bot: g.bot_id, coach: g.coach_id, color: side(g, uid), white: g.white_name, black: g.black_name,
+    result: g.result, reason: g.reason, at: g.updated_at, version: g.version };
+}
+export function position(g, uid) {
+  const moves = JSON.parse(g.moves);
+  const chess = new Chess(g.fen);
+  const legal = g.state === 'active' && chess.turn() === side(g, uid)
+    ? chess.moves({ verbose: true }).map(m => m.lan) : [];
+  const echo = g.echo && JSON.parse(g.echo);
+  return { ...summary(g, uid), echo, alternative: echo && moves.length >= echo.ply + 2
+    ? pairSummary(moves.slice(echo.ply, echo.ply + 2)) : null, room: g.room, fen: g.fen, check: chess.isCheck(), legal,
+    replay: g.state === 'finished' ? moves : undefined,
+    moves: moves.map(m => m.san), last: moves.at(-1)?.lan, deadline: g.deadline,
+    clocks: { w: g.white_ms, b: g.black_ms }, now: Date.now() };
+}
+
+// Store the move, clocks and seat release together. A stale request can never finish a new game.
+async function save(tx, g) {
+  const updated = await tx.run(`UPDATE chess_games SET state=?, version=version+1, fen=?, moves=?,
+    white_ms=?, black_ms=?, updated_at=?, deadline=?, result=?, reason=?, black_id=?, room=?, echo=?
+    WHERE id=? AND version=?`, [g.state, g.fen, g.moves, g.white_ms, g.black_ms, g.updated_at,
+    g.deadline, g.result, g.reason, g.black_id, g.room, g.echo, g.id, g.version]);
+  if (!updated.changes) throw conflict();
+  g.version++;
+  if (g.state === 'finished') await tx.run('DELETE FROM chess_seats WHERE game_id=?', [g.id]);
+}
+function finish(g, reason, result = '*') {
+  Object.assign(g, { state: 'finished', result, reason, room: null, updated_at: nowIso(), deadline: null });
+}
+const wins = color => color === 'w' ? '1-0' : '0-1';
+const due = g => g.deadline && g.deadline <= nowIso();
+function timeout(g) {
+  if (g.state === 'waiting') return finish(g, 'expired');
+  const winner = turn(g) === 'w' ? 'b' : 'w';
+  const pieces = new Chess(g.fen).board().flat().filter(Boolean);
+  const material = pieces.filter(p => p.color === winner && p.type !== 'k');
+  const drawn = !material.length || (material.length === 1 && 'bn'.includes(material[0].type)
+    && pieces.every(p => p.color === winner || p.type === 'k'));
+  g[clock(g)] = 0;
+  finish(g, 'time', drawn ? '1/2-1/2' : wins(winner));
+}
+
+export async function expireGames({ db, hub }, uid = null) {
+  const rows = uid ? [await active(db, uid)] : await db.all(
+    'SELECT * FROM chess_games WHERE deadline <= ? ORDER BY deadline LIMIT 60', [nowIso()]);
+  for (const g of rows) {
+    if (!g || !due(g)) continue;
+    timeout(g);
+    try {
+      await db.tx(async tx => {
+        await save(tx, g);
+        if (g.black_id) await checkTiming(tx, g, JSON.parse(g.moves));
+      });
+      notify(hub, g);
+    }
+    catch (err) { if (err.status !== 409) throw err; }
+  }
+}
+export async function lobby(ctx, uid) {
+  const { db } = ctx;
+  await expireGames(ctx, uid);
+  const g = await active(db, uid);
+  const recent = await db.all(lookup + ` WHERE (g.white_id=? OR g.black_id=?) AND g.state='finished'
+    AND g.result <> '*' ORDER BY g.updated_at DESC LIMIT 6`, [uid, uid]);
+  return { current: g && position(g, uid), recent: recent.map(r => summary(r, uid)), until: await restriction(db, uid) };
+}
+export async function readGame(ctx, uid, id) {
+  let g = await get(ctx.db, id);
+  if (!g || !side(g, uid)) throw missing();
+  if (due(g)) { await expireGames(ctx, uid); g = await get(ctx.db, id); }
+  if (!g) throw missing();
+  return position(g, uid);
+}
+
+export async function startGame(ctx, user, { mode, code, bot = 'pip', coach = null, color = 'w' }) {
+  const { db, hub } = ctx, uid = user.id;
+  if (!['bot', 'quick', 'room', 'join'].includes(mode)) throw bad('Выберите режим игры.');
+  if (mode === 'join' && (typeof code !== 'string' || !/^[0-9a-f]{10}$/i.test(code))) throw bad('Проверьте код комнаты.');
+  if (mode === 'bot' && (!bots.includes(bot) || (coach !== null && !coaches.includes(coach)) || !['w','b','random'].includes(color)))
+    throw bad('Проверьте параметры тренировки.');
+  if (mode !== 'bot' && coach !== null) throw bad('Тренер доступен только в партии с ботом.');
+  await expireGames(ctx, uid);
+  let game;
+  try {
+    game = await db.tx(async tx => {
+      // Serialize the queue lookup + insert on PostgreSQL. SQLite already serializes writes.
+      if (mode === 'quick' && db.kind === 'pg') await tx.get('SELECT pg_advisory_xact_lock(817241, 1)');
+      if (await active(tx, uid)) throw new HttpError(409, 'Сначала завершите текущую партию.');
+      if (mode !== 'bot' && await restriction(tx, uid)) throw new HttpError(403, 'Сетевые партии временно недоступны.');
+      if (mode === 'quick' || mode === 'join') {
+        const match = mode === 'join' ? 'g.room = ?' : "g.mode = 'quick'";
+        const g = await tx.get(lookup + ` WHERE g.state='waiting' AND g.deadline > ? AND ${match}
+          AND g.white_id <> ? AND w.status='active'
+          AND NOT EXISTS (SELECT 1 FROM blocks WHERE (blocker_id=g.white_id AND blocked_id=?) OR (blocked_id=g.white_id AND blocker_id=?))
+          ORDER BY g.updated_at LIMIT 1`, [nowIso(), ...(mode === 'join' ? [code.toUpperCase()] : []), uid, uid, uid]);
+        if (g) {
+          Object.assign(g, { black_id: uid, black_name: user.username, state: 'active', room: null,
+            updated_at: nowIso(), deadline: iso(Date.now() + g.white_ms) });
+          await save(tx, g);
+          await tx.run('INSERT INTO chess_seats(user_id,game_id) VALUES (?,?)', [uid, g.id]);
+          return g;
+        }
+        if (mode === 'join') throw new HttpError(404, 'Комната недоступна. Проверьте код.');
+      }
+      const id = randomUUID(), solo = mode === 'bot';
+      const human = color === 'random' ? (Math.random() < 0.5 ? 'b' : 'w') : color;
+      const chess = new Chess(), opening = [];
+      if (solo && human === 'b') play({},chess,opening,botMove(chess,bot),0);
+      const now = Date.now();
+      await tx.run(`INSERT INTO chess_games(id, mode, room, white_id, state, fen, updated_at, deadline,
+        bot_id, coach_id, human_side, moves) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [id, mode, mode === 'room' ? randomBytes(5).toString('hex').toUpperCase() : null,
+          uid, solo ? 'active' : 'waiting', chess.fen(), iso(now), iso(now + (solo ? 600000 : 180000)),
+          solo ? bot : null, coach, solo ? human : null, JSON.stringify(opening)]);
+      await tx.run('INSERT INTO chess_seats(user_id,game_id) VALUES (?,?)', [uid, id]);
+      return get(tx, id);
+    });
+  } catch (e) { if (isUniqueViolation(e)) throw conflict(); throw e; }
+  notify(hub, game);
+  return position(game, uid);
+}
+
+export async function getHint(ctx, uid, id, version) {
+  const g = await get(ctx.db,id);
+  if (!g || !side(g,uid)) throw missing();
+  if (g.mode !== 'bot' || !g.coach_id) throw new HttpError(403, 'Тренер доступен только в партии с ботом.');
+  if (due(g) || g.state !== 'active' || version !== g.version || turn(g) !== side(g,uid)) throw conflict();
+  return { version, ...guidance(new Chess(g.fen),g.coach_id) };
+}
+const repKey = fen => fen.split(' ').slice(0, 4).join(' ');
+const initial = repKey(new Chess().fen());
+function play(g, chess, moves, move, ms) {
+  const m = chess.move(move);
+  g.fen = chess.fen();
+  moves.push({ lan: m.lan, san: m.san, fen: g.fen, ms, gain:gain(m) });
+  if (chess.isCheckmate()) return finish(g, 'mate', wins(m.color));
+  if (chess.isStalemate()) return finish(g, 'stalemate', '1/2-1/2');
+  if (chess.isInsufficientMaterial()) return finish(g, 'material', '1/2-1/2');
+  if (chess.isDrawByFiftyMoves()) return finish(g, 'fifty', '1/2-1/2');
+  const key = repKey(g.fen);
+  if (moves.filter(p => repKey(p.fen) === key).length + Number(key === initial) >= 3)
+    return finish(g, 'repeat', '1/2-1/2');
+  if (moves.length >= 600) finish(g, 'limit', '1/2-1/2');
+}
+
+// Only verified participants can submit a report. One case per game and player, even if sources overlap.
+async function flag(tx, g, player, signal, report = null) {
+  await tx.run(`INSERT INTO chess_cases (game_id, player_id, signal, report, created_at) VALUES (?,?,?,?,?)
+    ON CONFLICT(game_id, player_id) DO UPDATE SET
+    signal=COALESCE(chess_cases.signal, excluded.signal), report=COALESCE(chess_cases.report, excluded.report)`,
+    [g.id, player, signal, report, nowIso()]);
+}
+export async function reportPlayer(db, uid, id, reason) {
+  if (!['assistance', 'stalling', 'other'].includes(reason)) throw bad('Укажите причину.');
+  await db.tx(async tx => {
+    const g = await get(tx, id);
+    if (!g || !g.black_id || !side(g, uid)) throw missing();
+    await flag(tx, g, uid === g.white_id ? g.black_id : g.white_id, null, reason);
+  });
+}
+
+// A weak signal only. Exclude openings, short games and time trouble. Never auto-sanction.
+export function regularTiming(moves, white) {
+  const times = moves.filter((_, i) => i >= 8 && i % 2 === (white ? 0 : 1)).map(m => m.ms);
+  if (times.length < 12) return false;
+  const median = [...times].sort((a,b) => a-b)[Math.floor(times.length / 2)];
+  return median >= 1500 && times.filter(ms => Math.abs(ms - median) <= 120).length >= times.length * 0.9;
+}
+async function checkTiming(tx, g, moves) {
+  if (!g.black_id) return;
+  for (const uid of seats(g)) {
+    if (!regularTiming(moves, g.white_id === uid)) continue;
+    const other = await tx.all(`SELECT moves, white_id FROM chess_games WHERE state='finished' AND black_id IS NOT NULL
+      AND (white_id=? OR black_id=?) AND id<>? ORDER BY updated_at DESC LIMIT 5`, [uid, uid, g.id]);
+    if (other.some(o => regularTiming(JSON.parse(o.moves), o.white_id === uid))) await flag(tx, g, uid, 'timing');
+  }
+}
+export async function gameAction({ db, hub }, uid, id, action, body) {
+  const game = await db.tx(async tx => {
+    const g = await get(tx, id);
+    if (!g || !side(g, uid)) throw missing();
+    if (g.state === 'finished' || g.version !== body.version) throw conflict();
+    const moves = JSON.parse(g.moves);
+    if (due(g)) timeout(g);
+    else if (action === 'cancel' && g.state === 'waiting') finish(g, 'cancel');
+    else if (g.state !== 'active') throw conflict();
+    else if (action === 'resign') finish(g, 'resign', wins(side(g, uid) === 'w' ? 'b' : 'w'));
+    else if (action === 'echo') {
+      if (g.mode !== 'bot' || !g.coach_id) throw new HttpError(403, 'Тренер доступен только в партии с ботом.');
+      if (moves.length < 2 || turn(g) !== side(g,uid)) throw conflict();
+      // No time refund. Keep one fork, including its reply, to compare after the retry.
+      const pair = moves.splice(-2);
+      g.echo = JSON.stringify({ ...pairSummary(pair), ply:moves.length });
+      g.moves = JSON.stringify(moves);
+      g.fen = moves.at(-1)?.fen || new Chess().fen();
+      g[clock(g)] = Math.max(0, Date.parse(g.deadline) - Date.now());
+      g.updated_at = nowIso();
+      if (!g[clock(g)]) timeout(g);
+    }
+    else if (action === 'move') {
+      if (side(g, uid) !== turn(g)) throw conflict();
+      if (g.black_id && await isBlockedEither(tx, g.white_id, g.black_id)) finish(g, 'cancel');
+      else {
+        const chess = new Chess(g.fen);
+        const move = typeof body.move === 'string' && body.move.length <= 5
+          && chess.moves({ verbose: true }).find(m => m.lan === body.move);
+        if (!move || Object.keys(body).some(k => k !== 'move' && k !== 'version')) {
+          if (g.black_id) {
+            const col = uid === g.white_id ? 'white_invalid' : 'black_invalid';
+            const row = await tx.get(`UPDATE chess_games SET ${col}=${col}+1 WHERE id=? AND version=? RETURNING ${col} AS n`, [id, g.version]);
+            if (row?.n === 3) await flag(tx, g, uid, 'illegal');
+          }
+          return null; // commit the counter, never commit an illegal position
+        }
+        const spent = Math.max(0, Date.now() - Date.parse(g.updated_at));
+        g[clock(g)] = Math.max(0, g[clock(g)] - spent);
+        if (g[clock(g)] === 0) timeout(g);
+        else {
+          play(g, chess, moves, move, spent);
+          if (g.mode === 'bot' && g.state === 'active') play(g, chess, moves, botMove(chess,g.bot_id), 0);
+          if (g.echo && moves.length > JSON.parse(g.echo).ply + 2) g.echo = null;
+          g.moves = JSON.stringify(moves);
+          if (g.state === 'active') {
+            g.updated_at = nowIso();
+            g.deadline = iso(Date.parse(g.updated_at) + g[clock(g)]);
+          }
+        }
+      }
+    } else throw bad('Неизвестное действие.');
+    await save(tx, g);
+    if (g.state === 'finished') await checkTiming(tx, g, moves);
+    return g;
+  });
+  if (!game) throw bad('Недопустимый ход.');
+  notify(hub, game);
+  return position(game, uid);
+}
+
+export async function endRestrictedGame(tx, uid) {
+  const g = await active(tx, uid);
+  if (!g || g.mode === 'bot') return null;
+  finish(g, 'cancel');
+  await save(tx, g);
+  return g;
+}
+export { notify as notifyPlayers };
