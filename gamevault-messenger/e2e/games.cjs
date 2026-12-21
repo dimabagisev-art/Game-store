@@ -96,6 +96,12 @@ const fs = require('node:fs');
       match=(await b.post(path+'/move',{move:answer,version:match.version+1})).data;
       await page.waitForSelector(answer==='e7e5'?'.move-strip:has-text("e5")':'.match-head:has-text("Поражение")');
     }
+    await page.waitForSelector('.check-receipt[data-check="pending"]');
+    const worker=server.app.locals.ctx.fair;
+    assert.equal(await worker.take(),true);
+    await page.waitForSelector('.check-receipt[data-check="short"]');
+    await fit('.games-window .modal-b');
+    await shot('check-complete');
     await button('Разбор партии');
     await page.waitForSelector('.arena-analysis .move-mark');
     assert.equal(await page.locator('.evaluation-graph button').count(),4);
@@ -110,6 +116,10 @@ const fs = require('node:fs');
     await page.keyboard.press('Escape');
     await button('Шахматы');
     await page.waitForSelector('.arena-ratings:has-text("984")');
+    await page.click('[data-page=history]');
+    await page.waitForSelector('.arena-list .check-receipt[data-check="short"]');
+    await fit('.games-window .modal-b');
+    await shot('check-history');
     await page.keyboard.press('Escape');
     console.log('OK вкладка, урок, задача, рейтинговый блиц, видимость, разбор и повтор позиции');
     await page.click('.games-tab');
@@ -192,7 +202,17 @@ const fs = require('node:fs');
       sample=(await (i%2?nova:sky).post('/games/'+sample.id+'/move',{move:lan,version:sample.version})).data;
     }
     assert.equal((await sky.post('/games/'+sample.id+'/resign',{version:sample.version})).status,200);
-    const worker=server.app.locals.ctx.fair;
+    // A moderator who played must see a receipt, but never their own case in the action queue.
+    const owner=new Client(server);
+    await owner.login('admin@example.com','AdminPass-12345');
+    await rated(owner);
+    let own=(await rated(nova)).data;
+    for(const [i,lan] of moves.slice(0,18).entries())
+      own=(await (i%2?nova:owner).post('/games/'+own.id+'/move',{move:lan,version:own.version})).data;
+    await server.db.run(`INSERT INTO chess_cases(game_id,player_id,created_at,signal)
+      SELECT id,white_id,updated_at,'focus' FROM chess_games WHERE id=?
+      UNION ALL SELECT id,black_id,updated_at,'focus' FROM chess_games WHERE id=?`,[own.id,own.id]);
+    assert.equal((await owner.post('/games/'+own.id+'/resign',{version:own.version})).status,200);
     for(let i=0;i<6 && await worker.take();i++) { /* drain coalesced jobs */ }
     await login(true);
     await page.click('.sb-head .icon-btn[title="Меню"]');
@@ -214,6 +234,16 @@ const fs = require('node:fs');
         await fit('.admin-pane');
         if(['dash','games','users'].includes(key)) await shot(key+'-'+viewport.width);
         if(key==='games'){
+          await page.click('.own-checks summary:has-text("Мои партии")');
+          await page.waitForSelector('.own-receipt:has-text("Вкладка часто скрывалась × 2")');
+          assert.equal(await page.locator('.own-receipt button').count(),0);
+          assert.equal(await page.locator('.case-row').count(),1);
+          await fit('.admin-pane');
+          await fit('.own-checks');
+          await shot('check-mine-'+viewport.width);
+          await page.click('.own-info summary');
+          await page.waitForSelector('.own-info .hint:has-text("другой модератор")');
+          await page.click('.own-checks > summary');
           await page.click('.case-row');
           await page.waitForSelector('.review-position');
           await button('Назад');

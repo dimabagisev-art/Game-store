@@ -1,5 +1,6 @@
 // Transparent triage for reviewers. No labels of guilt are available. Never
 // treat reports, sanctions, high Elo or changes of focus as training labels.
+export const MIN_DECISIONS=6;
 const percent=(n,d)=>d?Math.round(100*n/d):null;
 const sum=(items,key)=>items.reduce((n,x)=>n+Number(x[key]||0),0);
 function median(values) {
@@ -154,7 +155,7 @@ export function assess({moves,rows,white,elo,pool,pace,finished,events=[],prior=
   // First watch can start after three unusual decisions. Do not turn this,
   // the initial rating, or one winning streak into a moderation decision.
   const watch=run.length>=3 && (elo!=null && elo<=600 || own?.unusual || group?.unusual || run.length>=5 || hard);
-  const priority=n<6 ? null : Math.min(reliable?100:45,raw);
+  const priority=n<MIN_DECISIONS ? null : Math.min(reliable?100:45,raw);
   const change=own?.unusual || group?.unusual || !!shift;
   const alert=!!((strong || segment) && reliable && priority>=60 && change && (timing || recurring || hard) &&
     (finished || n>=10));

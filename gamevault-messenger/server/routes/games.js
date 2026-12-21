@@ -5,6 +5,7 @@ import { limiter } from '../security.js';
 import { scrub } from '../eventlog.js';
 import { school, practice, sprint } from '../chess-school.js';
 import { review } from '../chess-review.js';
+import { checkStatus,myGameChecks } from '../chess-checks.js';
 import { attention,focusReport,paceHistory } from '../chess-league.js';
 import { getHint, gameAction, startGame, readGame, lobby, reportPlayer, endRestrictedGame, notifyPlayers } from '../games.js';
 
@@ -19,6 +20,9 @@ export function gameRoutes(ctx) {
   r.get('/school', ah(async (req,res)=>res.json(await school(ctx.db,req.user.id))));
   r.post('/school/:id',perMinute(100),ah(async (req,res)=>res.json(await practice(ctx.db,req.user.id,req.params.id,req.body||{}))));
   r.post('/:id/analysis',perMinute(8),ah(async (req,res)=>res.json(await review(ctx.db,req.user.id,req.params.id))));
+  r.get('/:id/check',perMinute(60),ah(async(req,res)=>{
+    res.json({status:await checkStatus(ctx.db,req.user.id,req.params.id)});
+  }));
   r.get('/:id', ah(async (req, res) => res.json(await readGame(ctx, req.user.id, req.params.id))));
   r.post('/:id/attention',perMinute(70),ah(async (req,res)=>res.json(await attention(ctx.db,req.user.id,req.params.id,req.body||{}))));
   r.post('/:id/report', perMinute(6), ah(async (req, res) => {
@@ -104,6 +108,7 @@ export function gameAdminRoutes(ctx) {
     const queue=record && record.requested>record.completed ? (record.failures?'retry':'pending') : null;
     res.json({item,invalid,moves:moves.map(({at,...m})=>m),activity,pace,fair,queue});
   });
+  r.get('/mine',ah(async(req,res)=>res.json({items:await myGameChecks(db,req.user.id)})));
   r.get('/reports/:id',detail(true));
   r.get('/:id',detail(false));
   r.post('/reports/:id/recheck',rbac.require('games.moderate'),perMinute(4),ah(async(req,res)=>{

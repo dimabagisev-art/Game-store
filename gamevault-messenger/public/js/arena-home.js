@@ -3,6 +3,7 @@ import { t } from './i18n.js';
 import { S, prefs } from './state.js';
 import { piece } from './board.js';
 import { portrait } from './arena-portraits.js';
+import { checkBadge } from './arena-checks.js';
 import { trainingSetup } from './chess-training.js';
 import { schoolPage } from './arena-school.js';
 import * as api from './api.js';
@@ -76,7 +77,8 @@ export function arenaHome(host,data,{current,showMatch,resume,home,opponent,scor
     return h('div',{class:'arena-list'},items.map(g=>
       h('button',{onclick:()=>resume(g.id)},g.bot?portrait(g.bot):badge(g.pool),
         h('div',null,h('strong',{text:opponent(g)}),
-          sub(paceLabel(g.pace)+' · '+new Date(daily?g.deadline:g.at).toLocaleString([], {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))),
+          sub(paceLabel(g.pace)+' · '+new Date(daily?g.deadline:g.at).toLocaleString([], {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})),
+          !daily?checkBadge(g,true):null),
         h('b',{text:daily?(g.mine?t('Твой ход'):t('Ход соперника')):score(g)+(g.rating?'  '+delta(g.rating.change):'')}),icon('fwd'))));
   }
   function play() {

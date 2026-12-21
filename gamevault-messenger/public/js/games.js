@@ -5,6 +5,7 @@ import * as A from './api.js';
 import { board, piece } from './board.js';
 import { arenaHome, delta, paceLabel } from './arena-home.js';
 import { announce, attentionWatcher, soundSwitch } from './arena-live.js';
+import { checkBadge } from './arena-checks.js';
 import { analysisButton } from './arena-analysis.js';
 import { botName, coaching } from './chess-training.js';
 import { replay } from './chess-replay.js';
@@ -279,6 +280,7 @@ export function openGames(entry) {
           (game.rating?' '+game.rating.before+' → '+(game.rating.before+game.rating.change)+' ('+delta(game.rating.change)+')':'')),soundSwitch()),
         game.botDue?h('div',{class:'thinking'},h('i'),h('i'),h('i')):null,
         history?.controls,
+        done?checkBadge(game):null,
         history && game.result!=='*' ? analysisButton(game):null,
         game.coach && !game.botDue && (!done || game.alternative) ? coaching(game,act) : null,
         h('div',{class:'move-strip'}, game.moves.map((m,i)=>h('span',{text:i%2 ? m : (i/2+1)+'. '+m}))),

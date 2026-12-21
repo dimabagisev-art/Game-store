@@ -4,6 +4,7 @@ import { HttpError, bad, nowIso } from './util.js';
 import { isUniqueViolation } from './db.js';
 import { bots, coaches, botMove, guidance, gain, pairSummary } from './chess-coach.js';
 import { control, pools, settleRatings, standings, focusReport } from './chess-league.js';
+import { checkStatuses } from './chess-checks.js';
 import { trackCase,trackGame } from './chess-fair-worker.js';
 import { isBlockedEither } from './users.js';
 
@@ -120,15 +121,20 @@ export async function lobby(ctx, uid) {
     ORDER BY g.deadline`,[uid,uid]);
   const recent = await db.all(lookup + ` WHERE (g.white_id=? OR g.black_id=?) AND g.state='finished'
     AND g.result <> '*' ORDER BY g.updated_at DESC LIMIT 20`, [uid, uid]);
+  const receipts=await checkStatuses(db,uid,recent.filter(r=>r.rated && r.black_id).map(r=>r.id));
   return { current:g && position(g,uid), ratings:await standings(db,uid), pools,
-    daily:daily.map(d=>({...summary(d,uid),mine:turn(d)===side(d,uid),deadline:d.deadline})), recent: recent.map(r => summary(r, uid)), until: await restriction(db, uid) };
+    daily:daily.map(d=>({...summary(d,uid),mine:turn(d)===side(d,uid),deadline:d.deadline})), recent:recent.map(r=>({...summary(r,uid),fairStatus:receipts.get(r.id)})), until: await restriction(db, uid) };
 }
 export async function readGame(ctx, uid, id) {
   let g = await get(ctx.db, id);
   if (!g || !side(g, uid)) throw missing();
   g = await advance(ctx,g);
   if (!g) throw missing();
-  return position(g, uid);
+  const data=position(g,uid);
+  if(g.state==='finished' && g.rated && g.black_id && g.result!=='*') {
+    data.fairStatus=(await checkStatuses(ctx.db,uid,[id])).get(id);
+  }
+  return data;
 }
 
 export async function startGame(ctx, user, { mode, code, bot = 'pip', coach = null, color = 'w', pace='10+0', rated=false }) {
