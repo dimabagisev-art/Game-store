@@ -219,3 +219,30 @@
   .fp-window .modal-b { padding:8px 12px 16px; }
   .fp-window .fp-body { font-size:.94em; }
 }
+
+/* Completed game receipts stay separate from moderator actions. */
+.check-receipt { display:flex; align-items:center; gap:9px; background:var(--bg2); padding:10px 12px; border-radius:12px; font-size:.88em; }
+.check-receipt .ico, .own-checks > summary > .ico { flex:none; width:19px; height:19px; }
+.check-receipt[data-check=done] .ico, .check-receipt[data-check=short] .ico, .own-checks > summary > .ico:first-child { color:var(--accent); }
+.check-receipt .hint { margin-top:3px; font-size:.95em; }
+.check-receipt.compact { gap:4px; background:none; padding:0; margin-top:3px; font-size:.76em; color:var(--muted); }
+.check-receipt.compact strong { overflow:visible; white-space:normal; font-weight:500; }
+.check-receipt.compact .ico { width:14px; height:14px; }
+.own-checks { margin-bottom:14px; border:1px solid var(--line); background:var(--bg2); border-radius:14px; }
+.own-checks > summary { cursor:pointer; padding:13px; display:flex; gap:10px; align-items:center; list-style:none; }
+.own-checks > summary::-webkit-details-marker { display:none; }
+.own-checks > summary > div { flex:1; }
+.own-checks > summary > b { font-size:.84em; color:var(--text); border-radius:12px; padding:5px 9px; background:var(--panel); }
+.own-checks[open] > summary > .ico:last-child { transform:rotate(180deg); }
+.own-info summary { cursor:pointer; font-size:.87em; font-weight:600; color:var(--muted); }
+.own-info .hint { margin-top:6px; }
+.own-body { display:grid; gap:9px; padding:0 13px 13px; }
+.own-receipt { display:grid; gap:7px; background:var(--panel); padding:12px; border-radius:11px; font-size:.9em; }
+.own-receipt .fp-pair { flex-wrap:wrap; gap:5px; }
+.own-receipt strong { overflow-wrap:anywhere; min-width:0; }
+.own-signal { border-top:1px solid var(--line); padding-top:8px; }
+@media(max-width:560px) {
+  .own-checks > summary { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:6px; }
+  .own-checks > summary > b { grid-column:2; justify-self:start; }
+  .own-checks > summary > .ico:last-child { grid-column:3; grid-row:1; }
+}

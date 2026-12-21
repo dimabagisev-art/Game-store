@@ -1,4 +1,5 @@
 import { h, modal, reauthBox, toast, icon } from './ui.js';
+import { myChecks } from './admin-checks.js';
 import { reportPanel,priorityTag } from './admin-fair-play.js';
 import { replay } from './chess-replay.js';
 import { t } from './i18n.js';
@@ -82,6 +83,7 @@ async function review(path, pane, refresh) {
 }
 
 export async function viewGameCases(pane) {
+  const personal=myChecks();
   const stats = h('div',{class:'stats'}), list = h('div',{class:'case-list'}), more = h('div');
   const query=h('input',{type:'search',placeholder:t('Точный ник игрока'),'aria-label':t('Точный ник игрока'),maxlength:40});
   const scope=h('select',{'aria-label':t('Статус')},[
@@ -105,13 +107,17 @@ export async function viewGameCases(pane) {
           h('div',{text:source(item)}),hint(fmtDt(item.checked_at||item.created_at)+' · '+status(item))),
         item.report_id?priorityTag(item.priority):null,icon('fwd')));
     }
-    if(!list.childElementCount) list.append(h('div',{class:'empty',text:t('Обращений пока нет.')}));
+    if(!list.childElementCount) list.append(h('div',{class:'empty',text:scope.value==='0' && !query.value.trim()
+      ?t('Нет обращений, по которым вы можете принять решение.'):t('Записей по этому фильтру нет.')}));
     more.replaceChildren();
     if(next) more.append(action(t('Загрузить ещё'),()=>load(next).catch(showError)));
   }
   scope.onchange=()=>load().catch(showError);
   query.onkeydown=e=>{ if(e.key==='Enter') scope.onchange(); };
   query.onsearch=scope.onchange;
-  pane.append(stats,h('div',{class:'fp-filters'},scope,query,action(t('Обновить'),scope.onchange)),list,more);
-  await load();
+  pane.append(stats,personal.root,h('div',{class:'fp-filters'},scope,query,action(t('Обновить'),()=>{
+    personal.refresh();
+    scope.onchange();
+  })),list,more);
+  await Promise.all([load(),personal.refresh()]);
 }
