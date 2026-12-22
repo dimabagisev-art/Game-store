@@ -59,7 +59,7 @@ export async function checkEnvelopes(db, me, envelopes, expectedIds) {
  * Сохраняет сообщение (одна транзакция) и рассылает его получателям. Используется и обычной отправкой,
  * и воркером отложенных сообщений. Конверты уже проверены checkEnvelopes.
  */
-export async function storeMessage({ db, hub }, { convId, senderId, mid, kind, prepared, senderKeyId, members }) {
+export async function storeMessage({ db, hub, push }, { convId, senderId, mid, kind, prepared, senderKeyId, members }) {
   const now = nowIso();
   let msg;
   try {
@@ -85,6 +85,11 @@ export async function storeMessage({ db, hub }, { convId, senderId, mid, kind, p
       message: msgShape({ id: msg.id, seq: msg.seq, sender_id: senderId, sender_key_id: senderKeyId, client_mid: mid, kind, created_at: now, edited_at: null, rev: 0, deleted_at: null, envelope: p.text }),
     });
   }
+  // Кто не в сети — получает фоновое push-уведомление (сервер не видит текст: уходит имя отправителя и зашифрованный конверт получателя)
+  if (kind === 'm') push?.notifyMessage({
+    convId, senderId, mid, seq: msg.seq,
+    recipients: prepared.map((p) => ({ uid: p.uid, message: msgShape({ id: msg.id, seq: msg.seq, sender_id: senderId, sender_key_id: senderKeyId, client_mid: mid, kind, created_at: now, edited_at: null, rev: 0, deleted_at: null, envelope: p.text }) })),
+  });
   // Онлайн-получатели получили сообщение сразу — отмечаем «доставлено»
   for (const uid of members) if (uid !== senderId && hub.isOnline(uid)) await hub.markDelivered(convId, uid, msg.seq);
   return { id: msg.id, seq: msg.seq, createdAt: now };

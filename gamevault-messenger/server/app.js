@@ -2,6 +2,8 @@ import path from 'node:path';
 import fs from 'node:fs';
 import express from 'express';
 import helmet from 'helmet';
+import { createPush } from './push.js';
+import pushRoutes from './routes/push.js';
 import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import { ROOT } from './config.js';
@@ -60,6 +62,7 @@ export async function createApp({ db, cfg }) {
   await rbac.ensureDefaults();
   const sanctions = createSanctions({ db, hub });
   const spam = createSpam({ db, sanctions, audit, limits: cfg.spam });
+  const push = createPush({ db, hub, events, cfg });
   const calls = createCalls({ db, hub, cfg, sanctions, events });
   const monitor = createMonitor({ db, hub, calls, events, cfg });
   hub.onCloseHook(() => monitor.stop());
@@ -71,7 +74,7 @@ export async function createApp({ db, cfg }) {
   const verify = createVerify({ db, hub, audit, rbac });
   const support = createSupport({ db, hub, audit });
   const walletsec = createWalletSec({ db, cfg, hub, audit, gvam, nft, economy, market2: usernames });
-  const ctx = { db, cfg, events, monitor, mailer, sessions, audit, hub, rbac, sanctions, spam, calls, economy, gvam, nft, usernames, verify, support, walletsec };
+  const ctx = { db, cfg, events, monitor, push, mailer, sessions, audit, hub, rbac, sanctions, spam, calls, economy, gvam, nft, usernames, verify, support, walletsec };
   ctx.imagegen = createImageGen({ db, saveImage: (...a) => ctx.studioSaveImage(...a) });
   await gvam.market();
 
@@ -184,6 +187,7 @@ export async function createApp({ db, cfg }) {
   api.use('/', economyRoutes(ctx));
   api.use('/', gvamRoutes(ctx));
   api.use('/', socialRoutes(ctx));
+  api.use('/', pushRoutes(ctx));
   api.use((req, res) => res.status(404).json({ error: 'Не найдено.' }));
   app.use('/api', api);
 

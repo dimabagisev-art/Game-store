@@ -852,4 +852,25 @@ export const MIGRATIONS = [
       `INSERT INTO role_permissions (role, perm) SELECT 'observer', 'alerts.view' WHERE EXISTS (SELECT 1 FROM role_permissions) AND NOT EXISTS (SELECT 1 FROM role_permissions WHERE role = 'observer' AND perm = 'alerts.view')`,
     ],
   },
+  {
+    // 1.5.0: фоновые Web Push-уведомления. Только новые таблицы.
+    id: '008_web_push',
+    up: [
+      `CREATE TABLE push_config (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+      `CREATE TABLE push_subscriptions (
+        id {ID},
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        session_id INTEGER,
+        endpoint TEXT NOT NULL UNIQUE,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        ua TEXT,
+        created_at TEXT NOT NULL,
+        last_ok_at TEXT,
+        fails INTEGER NOT NULL DEFAULT 0
+      )`,
+      `CREATE INDEX idx_push_user ON push_subscriptions(user_id)`,
+      `CREATE INDEX idx_push_session ON push_subscriptions(session_id)`,
+    ],
+  },
 ];

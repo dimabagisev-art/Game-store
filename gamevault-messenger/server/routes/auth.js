@@ -302,6 +302,7 @@ export function authRoutes(ctx) {
     '/logout',
     ah(async (req, res) => {
       if (req.user) hub?.disconnectSession(req.sessionId);
+      await ctx.push?.dropSession(req.sessionId); // после выхода уведомления на этом устройстве не приходят
       await sessions.destroy(req, res);
       res.json({ ok: true });
     })
@@ -312,6 +313,7 @@ export function authRoutes(ctx) {
     requireAuth,
     ah(async (req, res) => {
       await db.run('DELETE FROM sessions WHERE user_id = ?', [req.user.id]);
+      await ctx.push?.dropUser(req.user.id);
       hub?.disconnectUser(req.user.id);
       await audit({ actor: req.user.id, event: 'logout_all', ip: req.ip });
       await sessions.destroy(req, res);

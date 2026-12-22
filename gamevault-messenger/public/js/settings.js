@@ -8,7 +8,7 @@ import * as A from './api.js';
 import qrcode from '../vendor/qrcode.mjs';
 import { exportBackup, importBackup, transferCode } from './crypto.js';
 import { prepareAvatar } from './image.js';
-import { enableNotifications } from './notify.js';
+import { enableNotifications, pushSupported, pushActive, enablePush, disablePush, savePushSettings } from './notify.js';
 import { sfx } from './sounds.js';
 import { openAccessHelp, recheck, describe } from './call-diag.js';
 import { legalLinks } from './legal.js';
@@ -83,9 +83,33 @@ export function openSettings({ onLogout, onMeChanged }) {
     }).catch(() => clear(scoreBox));
 
     // ----- уведомления -----
+    const textSeg = seg([['1', t('Да')], ['0', t('Нет')]], prefs.get('notifyText', '0'), (v) => { prefs.set('notifyText', v); savePushSettings(); });
+    const pushControl = () => {
+      const box = h('div', { class: 'row' });
+      const draw = async () => {
+        clear(box);
+        if (!pushSupported()) { box.append(h('span', { class: 'hint', text: t('Этот браузер не поддерживает фоновые уведомления') })); return; }
+        const on = await pushActive();
+        box.append(h('button', { class: `btn small ${on ? 'sec' : ''}`, onclick: async (e) => {
+          const b = e.currentTarget; b.disabled = true;
+          if (on) { await disablePush(); toast(t('Фоновые уведомления выключены')); }
+          else {
+            const r = await enablePush();
+            if (r === 'granted') {
+              if (prefs.get('notifyText', '0') !== '1') { prefs.set('notifyText', '1'); [...textSeg.children].forEach((x, i) => x.setAttribute('aria-pressed', String(i === 0))); await savePushSettings(); }
+              toast(t('Готово. Теперь вы узнаете о сообщениях, даже когда сайт закрыт'));
+            } else toast(r === 'denied' ? t('Браузер запретил уведомления. Разрешите их в настройках сайта (значок слева от адреса)') : r === 'unsupported' ? t('Этот браузер не поддерживает фоновые уведомления') : t('Не удалось включить уведомления. Попробуйте ещё раз'), { error: true });
+          }
+          draw();
+        } }, on ? t('Выключить') : t('Включить')));
+      };
+      draw();
+      return box;
+    };
     body.append(section(t('Уведомления'),
-      rowOf(t('Уведомления в браузере'), h('button', { class: 'btn small sec', onclick: async () => { const r = await enableNotifications(); toast(r === 'granted' ? t('Уведомления включены') : t('Уведомления не разрешены'), { error: r !== 'granted' }); } }, t('Включить')), t('Работают, пока вкладка или приложение открыты. Фоновый Web Push не реализован.')),
-      rowOf(t('Показывать текст в уведомлениях'), seg([['1', t('Да')], ['0', t('Нет')]], prefs.get('notifyText', '0'), (v) => prefs.set('notifyText', v)), t('Текст расшифровывается на вашем устройстве; на экране блокировки его могут увидеть другие.')),
+      rowOf(t('Уведомления в браузере'), h('button', { class: 'btn small sec', onclick: async () => { const r = await enableNotifications(); toast(r === 'granted' ? t('Уведомления включены') : t('Уведомления не разрешены'), { error: r !== 'granted' }); } }, t('Включить')), t('Работают, пока вкладка или приложение открыты. Чтобы получать уведомления при закрытом сайте, включите следующий пункт.')),
+      rowOf(t('Уведомления, когда сайт закрыт'), pushControl(), t('Придёт уведомление: кто пишет и (если включено ниже) что пишет. Текст расшифровывается на вашем устройстве — сервер его не видит. На iPhone работает, если добавить сайт на экран «Домой».')),
+      rowOf(t('Показывать текст в уведомлениях'), textSeg, t('Текст расшифровывается на вашем устройстве; на экране блокировки его могут увидеть другие.')),
       rowOf(t('Звук'), seg([['1', t('Вкл')], ['0', t('Выкл')]], prefs.get('sound', '1'), (v) => prefs.set('sound', v))),
       rowOf(t('Звуки звонков и интерфейса'), seg([['1', t('Вкл')], ['0', t('Выкл')]], prefs.get('sfx', '1'), (v) => { prefs.set('sfx', v); if (v === '1') sfx.play('ok'); }), t('Рингтон, гудки, сигнал соединения и завершения, звуки подарков и монет.')),
       rowOf(t('Звонки: доступ к микрофону и камере'), h('div', { class: 'row' }, h('button', { class: 'btn small sec', onclick: () => openAccessHelp({ device: 'mic' }) }, t('Как разрешить доступ')), h('button', { class: 'btn small sec', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; const r = await recheck('mic'); b.disabled = false; toast(r.ok ? t('Микрофон работает') : describe(r.code).text, { error: !r.ok, ms: 6000 }); } }, t('Проверить микрофон')), h('button', { class: 'btn small sec', onclick: () => { prefs.set('callHelpSeen', '0'); toast(t('Подсказка снова появится перед следующим звонком')); } }, t('Показать подсказку снова'))), t('Сайт не может сам изменить запрещённое разрешение — это делается в настройках браузера или устройства. Мы не включаем микрофон без вашего действия.')),

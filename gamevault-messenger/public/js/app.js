@@ -12,7 +12,7 @@ import { renderMain } from './chat-ui.js';
 import { openSettings } from './settings.js';
 import { openAdmin } from './admin.js';
 import { createCalls } from './calls.js';
-import { initNotifications } from './notify.js';
+import { initNotifications, syncPush } from './notify.js';
 import { loadTimeline, resetTimeline } from './timeline.js';
 import { showReceived } from './gifts.js';
 import { sfx } from './sounds.js';
@@ -29,7 +29,7 @@ let wsEverUp = false;
 
 setLang(detectLang());
 applyPrefs();
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('/sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('/sw.js', { type: 'module' }).catch(() => {});
 
 export function go(path) {
   history.pushState(null, '', path);
@@ -96,6 +96,7 @@ async function startSession(user, { fresh = false } = {}) {
   loadCounters();
   mountMain();
   connectWs();
+  syncPush();
   stopNotify = initNotifications((url) => { const m = url.match(/#\/c\/(\d+)/); if (m) main.select(Number(m[1])); });
   const m = location.hash.match(/^#\/c\/(\d+)/);
   if (m && S.convs.has(Number(m[1]))) main.select(Number(m[1]));
