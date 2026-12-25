@@ -1,4 +1,5 @@
 import { HttpError, bad, nowIso } from './util.js';
+import { START_RATING, START_RD, MIN_RATING, inflate, settle, update, isProvisional, startFor } from './glicko.js';
 
 export const pools = {
   bullet:['1+0','1+1','2+1'], blitz:['3+0','3+2','5+0'],
@@ -10,44 +11,79 @@ export function control(pace) {
   const [start,increment=0] = pace.split('+');
   return { pool, ms:pool==='daily' ? parseInt(start)*86400000 : Number(start)*60000, inc:Number(increment)*1000 };
 }
-const empty = () => ({ elo:1000, wins:0,losses:0,draws:0 });
-export async function standings(db, uid) {
+
+const DAY = 86400000;
+const PUZZLE_RD = 50; // задачи — «соперник» с фиксированной сложностью и почти известным рейтингом
+const empty = () => ({ rating:START_RATING, rd:START_RD, games:0, wins:0, losses:0, draws:0, peak:null, last:null });
+const shape = (r) => ({ elo:Math.round(r.rating), rd:Math.round(r.rd), provisional:isProvisional(r.rd), peak:r.peak, wins:r.wins, losses:r.losses, draws:r.draws });
+
+async function load(db,uid) {
   const records = Object.fromEntries([...Object.keys(pools),'puzzle'].map(k=>[k,empty()]));
-  for(const {pool,...data} of await db.all('SELECT pool,elo,wins,losses,draws FROM chess_ratings WHERE user_id=?',[uid])) records[pool]=data;
+  for(const row of await db.all('SELECT pool,elo,rating,rd,last_game_at,peak,wins,losses,draws FROM chess_ratings WHERE user_id=?',[uid])) {
+    const games=row.wins+row.losses+row.draws;
+    records[row.pool]={ rating:row.rating ?? row.elo, rd:row.rd, games, wins:row.wins, losses:row.losses, draws:row.draws, peak:row.peak ?? row.elo, last:row.last_game_at };
+  }
   return records;
 }
-export function ratingDelta(a,b,score,k=32) {
-  const change = k*(score - 1/(1+10**((b-a)/400)));
-  return Math.max(100-a, Math.min(b-100,Math.sign(change)*Math.round(Math.abs(change))));
+/** Рейтинги для показа. RD растёт при простое; для контроля, где ещё не играли, показываем стартовое значение (как будет в первой партии). */
+export async function standings(db, uid) {
+  const records = await load(db,uid), out = {};
+  for(const [pool,r] of Object.entries(records)) {
+    if(r.games===0 && r.last==null) { const s=pool==='puzzle'?{rating:START_RATING,rd:START_RD}:startFor(pool,records); out[pool]=shape({...r,rating:s.rating,rd:s.rd}); continue; }
+    out[pool]=shape({...r,rd:inflate(r.rd,r.last?(Date.now()-Date.parse(r.last))/DAY:0)});
+  }
+  return out;
+}
+/** Старый вызов (используется тестами и внешним кодом): изменение рейтинга по формуле Glicko против известного соперника. */
+export function ratingDelta(a,b,score,rdA=START_RD,rdB=PUZZLE_RD) {
+  const next=update({rating:a,rd:rdA},[{rating:b,rd:rdB,score}]);
+  return Math.max(MIN_RATING,Math.round(next.rating))-a;
 }
 async function lock(tx,uid,pool) {
-  // The no-op update locks the profile until the game and both ratings commit.
-  await tx.run(`INSERT INTO chess_ratings (user_id,pool) VALUES (?,?)
-    ON CONFLICT(user_id,pool) DO UPDATE SET elo=chess_ratings.elo`,[uid,pool]);
-  return (await tx.get('SELECT elo FROM chess_ratings WHERE user_id=? AND pool=?',[uid,pool])).elo;
+  // Пустое обновление блокирует профиль, пока партия и оба рейтинга не записаны.
+  const records=await load(tx,uid);
+  const start=pool==='puzzle'?{rating:START_RATING,rd:START_RD}:startFor(pool,records);
+  await tx.run(`INSERT INTO chess_ratings (user_id,pool,elo,rating,rd,peak) VALUES (?,?,?,?,?,?)
+    ON CONFLICT(user_id,pool) DO UPDATE SET elo=chess_ratings.elo`,[uid,pool,start.rating,start.rating,start.rd,start.rating]);
+  const row=await tx.get('SELECT elo,rating,rd,last_game_at FROM chess_ratings WHERE user_id=? AND pool=?',[uid,pool]);
+  const rating=row.rating ?? row.elo;
+  return { rating, rd:inflate(row.rd,row.last_game_at?(Date.now()-Date.parse(row.last_game_at))/DAY:0) };
 }
-async function apply(tx,id,pool,score,change) {
-  await tx.run(`UPDATE chess_ratings SET elo=elo+?,wins=wins+?,losses=losses+?,draws=draws+?
-     WHERE user_id=? AND pool=?`,[change,Number(score===1),Number(score===0),Number(score===0.5),id,pool]);
+async function apply(tx,id,pool,score,next) {
+  const elo=Math.round(next.rating);
+  await tx.run(`UPDATE chess_ratings SET elo=?,rating=?,rd=?,last_game_at=?,
+     peak=CASE WHEN peak IS NULL OR peak<? THEN ? ELSE peak END,
+     wins=wins+?,losses=losses+?,draws=draws+? WHERE user_id=? AND pool=?`,
+    [elo,next.rating,next.rd,nowIso(),elo,elo,Number(score===1),Number(score===0),Number(score===0.5),id,pool]);
+}
+// Как на chess.com: ежедневная партия, закончившаяся сдачей или просрочкой до седьмого полухода, не меняет рейтинг.
+function tooShort(g,plies) {
+  if(control(g.pace).pool!=='daily') return plies<2;
+  return plies<7 && ['resign','time'].includes(g.reason);
 }
 export async function settleRatings(tx,g) {
-  if (!g.rated || g.mode!=='quick' || !g.black_id || g.rating_result || g.result==='*' || JSON.parse(g.moves).length<2) return;
+  if (!g.rated || g.mode!=='quick' || !g.black_id || g.rating_result || g.result==='*') return;
+  const plies=JSON.parse(g.moves).length;
+  if (tooShort(g,plies)) return;
   const pool=control(g.pace).pool;
   const ratings={};
   for(const id of [g.white_id,g.black_id].sort((a,b)=>a-b)) ratings[id]=await lock(tx,id,pool);
   const w=ratings[g.white_id], b=ratings[g.black_id];
   const score=g.result==='1-0'?1:g.result==='0-1'?0:0.5;
-  const delta=ratingDelta(w,b,score);
-  await apply(tx,g.white_id,pool,score,delta);
-  await apply(tx,g.black_id,pool,1-score,-delta);
-  g.rating_result=JSON.stringify({w:{before:w,change:delta},b:{before:b,change:-delta}});
+  const [nw,nb]=settle(w,b,score);
+  await apply(tx,g.white_id,pool,score,nw);
+  await apply(tx,g.black_id,pool,1-score,nb);
+  const out=(before,next)=>({before:Math.round(before.rating),change:Math.round(next.rating)-Math.round(before.rating),rd:Math.round(next.rd),provisional:isProvisional(next.rd)});
+  g.rating_result=JSON.stringify({w:out(w,nw),b:out(b,nb)});
   await tx.run('UPDATE chess_games SET rating_result=? WHERE id=?',[g.rating_result,g.id]);
 }
 export async function ratePuzzle(tx,uid,difficulty,correct) {
-  const elo=await lock(tx,uid,'puzzle');
-  const score=Number(correct), delta=ratingDelta(elo,difficulty,score,24);
-  await apply(tx,uid,'puzzle',score,delta);
-  return delta;
+  const me=await lock(tx,uid,'puzzle');
+  const score=Number(correct);
+  const next=update(me,[{rating:difficulty,rd:PUZZLE_RD,score}]);
+  next.rating=Math.max(MIN_RATING,next.rating);
+  await apply(tx,uid,'puzzle',score,next);
+  return Math.round(next.rating)-Math.round(me.rating);
 }
 
 // A browser cannot identify another app. Accept only one bounded signal per turn.

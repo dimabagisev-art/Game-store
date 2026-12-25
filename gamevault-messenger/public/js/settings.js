@@ -9,6 +9,7 @@ import qrcode from '../vendor/qrcode.mjs';
 import { exportBackup, importBackup, transferCode } from './crypto.js';
 import { prepareAvatar } from './image.js';
 import { enableNotifications } from './notify.js';
+import { pushState, enablePush, disablePush, setPushDetail } from './push.js';
 import { sfx } from './sounds.js';
 import { openAccessHelp, recheck, describe } from './call-diag.js';
 import { legalLinks } from './legal.js';
@@ -28,6 +29,36 @@ function qrSvg(text) {
 const seg = (opts, cur, onPick) => h('div', { class: 'seg', role: 'group' }, opts.map(([v, l]) => h('button', { type: 'button', 'aria-pressed': String(cur === v), onclick: (e) => { for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-pressed', 'false'); e.currentTarget.setAttribute('aria-pressed', 'true'); onPick(v); } }, l)));
 const section = (title, ...kids) => h('div', { class: 'section' }, h('h3', { text: title }), ...kids);
 const rowOf = (label, ctl, hint) => h('div', { class: 'setrow' }, h('div', null, h('div', { text: label }), hint ? h('div', { class: 'hint', text: hint }) : null), ctl);
+
+/** Фоновые push-уведомления: работают, когда сайт закрыт или вас нет в сети. Текст расшифровывается на устройстве. */
+function pushRow() {
+  const ctl = h('div', { class: 'stack' });
+  const row = rowOf(t('Уведомления, когда сайт закрыт'), ctl, t('Покажут, кто пишет и что (по вашему выбору), даже если вкладка закрыта. Сообщения остаются зашифрованными: текст расшифровывается только на этом устройстве, push-сервис Google, Apple или Mozilla видит лишь шифртекст.'));
+  const msg = (text, err) => h('div', { class: err ? 'hint err' : 'hint', text });
+  async function paint() {
+    const st = await pushState();
+    clear(ctl);
+    if (!st.ok) { ctl.append(msg(t('Этот браузер не поддерживает фоновые уведомления.'), true)); return; }
+    if (st.needsInstall) { ctl.append(msg(t('На iPhone и iPad уведомления работают только у сайта, добавленного на экран «Домой»: в Safari нажмите «Поделиться» → «На экран Домой», затем откройте GameVault оттуда.'))); return; }
+    if (st.permission === 'denied') { ctl.append(msg(t('Уведомления запрещены в настройках браузера. Сайт не может изменить это сам — откройте настройки сайта (значок слева от адреса) и разрешите уведомления.'), true)); return; }
+    if (!st.subscribed) {
+      ctl.append(h('button', { class: 'btn small', onclick: async (e) => {
+        const b = e.currentTarget; b.disabled = true;
+        const r = await enablePush('full');
+        if (r.ok) toast(t('Фоновые уведомления включены')); else toast({ denied: t('Уведомления запрещены'), dismissed: t('Вы не дали разрешение'), install: t('Сначала добавьте сайт на экран «Домой»'), unsupported: t('Не поддерживается этим браузером') }[r.code] || t('Не удалось включить уведомления'), { error: true });
+        paint();
+      } }, t('Включить')));
+      return;
+    }
+    ctl.append(
+      seg([['full', t('Имя и текст')], ['name', t('Только имя')], ['none', t('Без подробностей')]], st.detail, async (v) => { try { await setPushDetail(v); toast(t('Сохранено')); } catch (e) { toast(e.message || t('Не удалось сохранить'), { error: true }); } }),
+      h('button', { class: 'btn small sec', onclick: async (e) => { e.currentTarget.disabled = true; await disablePush(); toast(t('Фоновые уведомления выключены')); paint(); } }, t('Выключить на этом устройстве')),
+      msg(t('На экране блокировки текст могут увидеть другие. Выберите «Только имя», если это важно.')),
+    );
+  }
+  paint();
+  return row;
+}
 
 export function openSettings({ onLogout, onMeChanged }) {
   const body = h('div');
@@ -84,7 +115,8 @@ export function openSettings({ onLogout, onMeChanged }) {
 
     // ----- уведомления -----
     body.append(section(t('Уведомления'),
-      rowOf(t('Уведомления в браузере'), h('button', { class: 'btn small sec', onclick: async () => { const r = await enableNotifications(); toast(r === 'granted' ? t('Уведомления включены') : t('Уведомления не разрешены'), { error: r !== 'granted' }); } }, t('Включить')), t('Работают, пока вкладка или приложение открыты. Фоновый Web Push не реализован.')),
+      rowOf(t('Уведомления в браузере'), h('button', { class: 'btn small sec', onclick: async () => { const r = await enableNotifications(); toast(r === 'granted' ? t('Уведомления включены') : t('Уведомления не разрешены'), { error: r !== 'granted' }); } }, t('Включить')), t('Показываются, пока сайт открыт в другой вкладке или окне.')),
+      pushRow(),
       rowOf(t('Показывать текст в уведомлениях'), seg([['1', t('Да')], ['0', t('Нет')]], prefs.get('notifyText', '0'), (v) => prefs.set('notifyText', v)), t('Текст расшифровывается на вашем устройстве; на экране блокировки его могут увидеть другие.')),
       rowOf(t('Звук'), seg([['1', t('Вкл')], ['0', t('Выкл')]], prefs.get('sound', '1'), (v) => prefs.set('sound', v))),
       rowOf(t('Звуки звонков и интерфейса'), seg([['1', t('Вкл')], ['0', t('Выкл')]], prefs.get('sfx', '1'), (v) => { prefs.set('sfx', v); if (v === '1') sfx.play('ok'); }), t('Рингтон, гудки, сигнал соединения и завершения, звуки подарков и монет.')),

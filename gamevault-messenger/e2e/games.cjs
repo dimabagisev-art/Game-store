@@ -115,7 +115,7 @@ const fs = require('node:fs');
     assert.equal(await page.locator('.move-mark').textContent(),'#');
     await page.keyboard.press('Escape');
     await button('Шахматы');
-    await page.waitForSelector('.arena-ratings:has-text("984")');
+    await page.waitForSelector('.arena-ratings:has-text("Блиц")');
     await page.click('[data-page=history]');
     await page.waitForSelector('.arena-list .check-receipt[data-check="short"]');
     await fit('.games-window .modal-b');

@@ -168,11 +168,13 @@ for (const db of ['sqlite', 'pg']) test(`GameVault Games [${db}]`, async t => {
     const resign=()=>a.post('/games/'+g.id+'/resign',{version:g.version});
     const res=await Promise.all([resign(),resign()]);
     assert.deepEqual(res.map(x=>x.status).sort(),[200,409]);
-    assert.deepEqual(res.find(x=>x.status===200).data.rating,{before:1000,change:-16});
+    assert.deepEqual(res.find(x=>x.status===200).data.rating,{before:1200,change:-162,rd:290,provisional:true});
     const ratings=(await a.get('/games')).data.ratings;
-    assert.deepEqual(ratings.blitz,{elo:984,losses:1,draws:0,wins:0});
-    assert.equal(ratings.rapid.elo,1000);
-    assert.equal((await b.get('/games')).data.ratings.blitz.elo,1016);
+    assert.deepEqual(ratings.blitz,{elo:1038,rd:290,provisional:true,peak:1200,losses:1,draws:0,wins:0});
+    assert.equal(ratings.rapid.elo,1038, 'новый контроль начинается с ближайшего рейтинга, как на chess.com');
+    assert.equal(ratings.rapid.rd,250);
+    assert.equal(ratings.daily.elo,1200, 'ежедневные не наследуют');
+    assert.equal((await b.get('/games')).data.ratings.blitz.elo,1362);
   });
   await t.test('ежедневная партия не занимает место в блице, таймер обновляется, ничья по согласию',async()=>{
     await rated(a,'3d');

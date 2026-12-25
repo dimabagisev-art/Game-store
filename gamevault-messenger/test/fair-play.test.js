@@ -287,3 +287,35 @@ test('the moderator queue orders by priority and paginates tied scores and unsco
   assert.deepEqual(rest.items.map(x=>x.priority),[40,40,40,null,null]);
   assert.equal(new Set([...page.items,...rest.items].map(x=>x.id)).size,35);
 });
+
+// Скачок силы игры относительно собственной истории.
+const oldGame=(loss,n=12)=>({n,hits:3,close:4,loss,critical:5,criticalHits:2,tempo:6000,pace:'3+2'});
+const longHistory=(base=140,count=12)=>Array.from({length:count},(_,i)=>oldGame(base+((i*37)%41)-20));
+test('a sudden twenty-fold gain over a long personal history is reported as a surge',()=>{
+  const r=assess(sample(14,{long:longHistory()}));
+  const jump=r.details.surge;
+  assert.ok(jump,'surge analysis exists');
+  assert.equal(jump.unusual,true);
+  assert.ok(jump.ratio>=10,`ratio ${jump.ratio}`);
+  assert.ok(jump.z>=3);
+  assert.ok(r.details.signals.some(s=>s.id==='surge'));
+  assert.equal(r.watched,true);
+});
+test('a surge needs enough history, enough moves and a real gap',()=>{
+  assert.equal(assess(sample(14,{long:longHistory(140,4)})).details.surge,null);
+  assert.equal(assess(sample(14)).details.surge,null);
+  const modest=assess(sample(14,{long:longHistory(12)}));
+  assert.equal(modest.details.surge?.unusual??false,false);
+  const noisy=Array.from({length:12},(_,i)=>oldGame(i%2?20:300));
+  assert.equal(assess(sample(14,{long:noisy})).details.surge?.unusual??false,false);
+});
+test('a steadily improving player is not reported as a one-game surge',()=>{
+  const steady=Array.from({length:12},(_,i)=>oldGame(Math.round(150*Math.pow(.8,11-i)))).reverse();
+  const r=assess(sample(14,{long:steady}));
+  assert.equal(r.details.surge?.unusual??false,false);
+});
+test('a surge never opens a case when the engine did not confirm the decisions',()=>{
+  const unconfirmed=sample(14,{long:longHistory()});
+  unconfirmed.rows=unconfirmed.rows.map(r=>({...r,confirmed:false}));
+  assert.equal(assess(unconfirmed).alert,false);
+});

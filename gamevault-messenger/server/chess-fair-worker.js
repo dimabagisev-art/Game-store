@@ -19,8 +19,8 @@ export async function trackGame(tx,g) {
   if(g.state==='active' && !count && g.rated) {
     const pool=control(g.pace).pool;
     await tx.run(`INSERT INTO chess_fair_jobs(game_id,started,white_elo,black_elo,next_at)
-      VALUES(?,?,COALESCE((SELECT elo FROM chess_ratings WHERE user_id=? AND pool=?),1000),
-        COALESCE((SELECT elo FROM chess_ratings WHERE user_id=? AND pool=?),1000),?)
+      VALUES(?,?,COALESCE((SELECT elo FROM chess_ratings WHERE user_id=? AND pool=?),1200),
+        COALESCE((SELECT elo FROM chess_ratings WHERE user_id=? AND pool=?),1200),?)
       ON CONFLICT(game_id) DO NOTHING`,[g.id,g.updated_at,g.white_id,pool,g.black_id,pool,nowIso()]);
   } else if(g.state==='finished' || (g.rated && count>=14)) {
     // Check every full turn, and every half turn while either side is watched.

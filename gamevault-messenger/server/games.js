@@ -4,6 +4,7 @@ import { HttpError, bad, nowIso } from './util.js';
 import { isUniqueViolation } from './db.js';
 import { bots, coaches, botMove, guidance, gain, pairSummary } from './chess-coach.js';
 import { control, pools, settleRatings, standings, focusReport } from './chess-league.js';
+import { START_RATING } from './glicko.js';
 import { checkStatuses } from './chess-checks.js';
 import { trackCase,trackGame } from './chess-fair-worker.js';
 import { isBlockedEither } from './users.js';
@@ -163,8 +164,8 @@ export async function startGame(ctx, user, { mode, code, bot = 'pip', coach = nu
       if (setting.pool==='daily') await checkDaily();
       if (mode === 'quick' || mode === 'join') {
         const match = mode === 'join' ? 'g.room = ?' : "g.mode = 'quick' AND g.pace=? AND g.rated=?";
-        const own=mode==='quick' && rated ? (await standings(tx,uid))[setting.pool].elo : 1000;
-        const order=rated?`ABS(COALESCE((SELECT elo FROM chess_ratings cr WHERE cr.user_id=g.white_id AND cr.pool=?),1000)-?),`:'';
+        const own=mode==='quick' && rated ? (await standings(tx,uid))[setting.pool].elo : START_RATING;
+        const order=rated?`ABS(COALESCE((SELECT elo FROM chess_ratings cr WHERE cr.user_id=g.white_id AND cr.pool=?),${START_RATING})-?),`:'';
         const g = await tx.get(lookup + ` WHERE g.state='waiting' AND g.deadline > ? AND ${match}
           AND g.white_id <> ? AND w.status='active'
           AND NOT EXISTS (SELECT 1 FROM blocks WHERE (blocker_id=g.white_id AND blocked_id=?) OR (blocked_id=g.white_id AND blocker_id=?))

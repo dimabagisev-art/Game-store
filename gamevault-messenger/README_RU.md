@@ -1,4 +1,4 @@
-# GameVault Messenger 1.7.1 — Checkmate Arena
+# GameVault Messenger 1.8.0 — Checkmate Arena
 
 Полный проект (Node 22 + Express + ws, SQLite локально / PostgreSQL Neon на Render). Старые функции не удалялись.
 

@@ -277,7 +277,7 @@ export function openGames(entry) {
       const details = h('div',{class:'match-details'},
         h('div',{class:'match-head',role:'status'}, h('h2',{text:label}),h('b',{text:status})),
         h('div',{class:'row sp'},hint(paceLabel(game.pace)+(game.rated?' · Elo':'')+
-          (game.rating?' '+game.rating.before+' → '+(game.rating.before+game.rating.change)+' ('+delta(game.rating.change)+')':'')),soundSwitch()),
+          (game.rating?' '+game.rating.before+' → '+(game.rating.before+game.rating.change)+(game.rating.provisional?'?':'')+' ('+delta(game.rating.change)+')':'')),soundSwitch()),
         game.botDue?h('div',{class:'thinking'},h('i'),h('i'),h('i')):null,
         history?.controls,
         done?checkBadge(game):null,

@@ -59,7 +59,7 @@ export async function checkEnvelopes(db, me, envelopes, expectedIds) {
  * Сохраняет сообщение (одна транзакция) и рассылает его получателям. Используется и обычной отправкой,
  * и воркером отложенных сообщений. Конверты уже проверены checkEnvelopes.
  */
-export async function storeMessage({ db, hub }, { convId, senderId, mid, kind, prepared, senderKeyId, members }) {
+export async function storeMessage({ db, hub, push }, { convId, senderId, mid, kind, prepared, senderKeyId, members }) {
   const now = nowIso();
   let msg;
   try {
@@ -85,6 +85,8 @@ export async function storeMessage({ db, hub }, { convId, senderId, mid, kind, p
       message: msgShape({ id: msg.id, seq: msg.seq, sender_id: senderId, sender_key_id: senderKeyId, client_mid: mid, kind, created_at: now, edited_at: null, rev: 0, deleted_at: null, envelope: p.text }),
     });
   }
+  // Тем, кого нет в сети, уходит push (фоновая задача, ответ отправителю не задерживает)
+  push?.notifyMessage({ convId, senderId, mid, kind, prepared, members, createdAt: now, senderKeyId });
   // Онлайн-получатели получили сообщение сразу — отмечаем «доставлено»
   for (const uid of members) if (uid !== senderId && hub.isOnline(uid)) await hub.markDelivered(convId, uid, msg.seq);
   return { id: msg.id, seq: msg.seq, createdAt: now };
