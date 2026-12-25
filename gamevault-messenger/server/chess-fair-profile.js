@@ -23,7 +23,12 @@ export async function history(db,{id,uid,opponent,pool,elo,started}) {
   const own=await db.all('SELECT r.summary,r.elo,r.ended_at,g.pace'+where+
     ' AND r.player_id=? ORDER BY r.ended_at DESC LIMIT 12',[...args,uid]);
   const prior=own.map(row=>({...JSON.parse(row.summary),elo:row.elo,at:row.ended_at,pace:row.pace}));
-  if(elo==null) return {prior,others:[]};
+  // Длинная личная история (до 40 партий за 120 дней) нужна для поиска скачка силы игры: короткого окна для этого мало.
+  const longCut=new Date(Date.parse(started)-120*86400000).toISOString();
+  const longRows=await db.all('SELECT r.summary,r.ended_at'+where+' AND r.player_id=? ORDER BY r.ended_at DESC LIMIT 40',
+    [pool,id,started,longCut,uid]);
+  const long=longRows.map(row=>({...JSON.parse(row.summary),at:row.ended_at}));
+  if(elo==null) return {prior,long,others:[]};
   const rows=await db.all('SELECT r.summary,r.player_id'+where+
     ` AND r.elo BETWEEN ? AND ? AND g.white_id NOT IN (?,?) AND g.black_id NOT IN (?,?)
       ORDER BY r.ended_at DESC LIMIT 240`,
@@ -35,7 +40,7 @@ export async function history(db,{id,uid,opponent,pool,elo,started}) {
     used.set(k,(used.get(k)||0)+1);
     others.push(JSON.parse(row.summary));
   }
-  return {prior,others:used.size>=10 && others.length>=15?others:[],peers:used.size};
+  return {prior,long,others:used.size>=10 && others.length>=15?others:[],peers:used.size};
 }
 
 // Two beta-binomial estimates: decisions with a large engine preference
@@ -56,6 +61,40 @@ export function reference(data,now) {
   return {games:data.length,n,match:percent(hits,n),expected:Math.round(100*expected),
     loss:median(data.map(x=>x.loss)),delta:Math.round(100*(observed-expected)),
     unusual:observed-expected>=.23 && observed-expected>=1.65*noise};
+}
+
+// Скачок силы игры. Сравниваем качество ходов (средняя потеря в сотых пешки; меньше = сильнее) с собственной историей игрока
+// на логарифмической шкале: «в десять раз хуже» и «в двадцать раз лучше» — один и тот же масштаб. Единичная партия шумная, поэтому
+// требуем длинную историю, учитываем её разброс (устойчивая оценка по медиане и MAD) и шум самой партии.
+// Это повод для проверки человеком, а не доказательство: реальное быстрое взросление игрока тоже бывает.
+export const SURGE={minGames:5,minMoves:12,minRatio:2.5,z:3,trendZ:2,floor:5};
+const lg=x=>Math.log(Math.max(x,SURGE.floor));
+export function surge(long,now) {
+  const base=long.filter(r=>r.n>=8 && r.loss!=null);
+  if(!now.n || now.n<SURGE.minMoves || now.loss==null) return null;
+  const measure=(older)=>{
+    if(older.length<SURGE.minGames) return null;
+    const logs=older.map(r=>lg(r.loss)), mid=logs.slice().sort((a,b)=>a-b)[Math.floor((logs.length-1)/2)];
+    const mad=logs.map(x=>Math.abs(x-mid)).sort((a,b)=>a-b)[Math.floor((logs.length-1)/2)];
+    return {mid,sigma:Math.max(1.4826*mad,.25)};
+  };
+  const ref=measure(base);
+  if(!ref) return null;
+  const noise=now.n?2.25/now.n:0; // у потерь «тяжёлый хвост»: разброс логарифма среднего ≈ 1,5/√n
+  const zOf=(loss,n)=>(ref.mid-lg(loss))/Math.sqrt(ref.sigma**2+2.25/n);
+  const z=zOf(now.loss,now.n);
+  const ratio=Math.max(base.length?Math.exp(ref.mid)/Math.max(now.loss,SURGE.floor):1,0);
+  // Устойчивость: ещё и две-три предыдущие партии лучше обычного (сравнение с более ранней историей без них).
+  const recent=base.slice(0,3), older=measure(base.slice(3));
+  let trendGames=0;
+  if(older) {
+    const zr=l=>(older.mid-lg(l.loss))/Math.sqrt(older.sigma**2+2.25/Math.max(l.n,1));
+    trendGames=recent.filter(l=>zr(l)>=SURGE.trendZ).length;
+  }
+  const unusual=ratio>=SURGE.minRatio && z>=SURGE.z;
+  const trend=unusual && trendGames>=2 || (z>=SURGE.trendZ && ratio>=2 && trendGames>=3);
+  return {games:base.length,baseline:Math.round(Math.exp(ref.mid)),current:Math.round(now.loss),
+    ratio:Math.round(ratio*10)/10,z:Math.round(z*10)/10,trendGames,unusual,trend,noise:Math.round(Math.sqrt(noise)*100)/100};
 }
 
 function streak(rows) {
@@ -104,7 +143,7 @@ function sustainedChange(rows) {
   return best;
 }
 
-export function assess({moves,rows,white,elo,pool,pace,finished,events=[],prior=[],others=[],peers=0}) {
+export function assess({moves,rows,white,elo,pool,pace,finished,events=[],prior=[],long=[],others=[],peers=0}) {
   const mine=rows.filter(r=>(r.ply%2===0)===white);
   const liveClock=pool!=='daily';
   const n=mine.length;
@@ -119,6 +158,7 @@ export function assess({moves,rows,white,elo,pool,pace,finished,events=[],prior=
     errors:mine.filter(r=>r.loss>=120).length,
   };
   const own=reference(prior,summary);
+  const jump=surge(long,summary);
   const group=peers>=10 && others.length>=15?reference(others,summary):null;
   if(group) group.players=peers;
   const timed=prior.filter(r=>r.pace===pace && r.tempo!=null);
@@ -147,6 +187,8 @@ export function assess({moves,rows,white,elo,pool,pace,finished,events=[],prior=
   if(run.length>=4) add('run',run.length>=7?12:7);
   if(hard) add('hard',14);
   if(own?.unusual) add('personal',22);
+  if(jump?.unusual) add('surge',jump.ratio>=6?26:20);
+  if(jump?.trend) add('trend',10);
   if(group?.unusual) add('group',12);
   if(shift) add('shift',16);
   if(timing) add('tempo',10);
@@ -156,10 +198,13 @@ export function assess({moves,rows,white,elo,pool,pace,finished,events=[],prior=
   // the initial rating, or one winning streak into a moderation decision.
   const watch=run.length>=3 && (elo!=null && elo<=600 || own?.unusual || group?.unusual || run.length>=5 || hard);
   const priority=n<MIN_DECISIONS ? null : Math.min(reliable?100:45,raw);
-  const change=own?.unusual || group?.unusual || !!shift;
+  const change=own?.unusual || group?.unusual || !!shift || !!jump?.unusual;
   const alert=!!((strong || segment) && reliable && priority>=60 && change && (timing || recurring || hard) &&
     (finished || n>=10));
-  const watched=!!(alert || watch || shift || (strong && change));
+  // Очень резкий скачок силы + заметная доля совпадений с движком — достаточно для автожалобы даже без «серии» и однообразного темпа.
+  const surgeAlert=!!(jump?.unusual && jump.ratio>=4 && matches>=60 && reliable && finished && priority>=50);
+  const alertFinal=alert || surgeAlert;
+  const watched=!!(alertFinal || watch || shift || jump?.unusual || (strong && change));
   const moments=mine.filter(r=>r.ply===shift?.ply || r.ply===run.at || (r.hit && r.critical) || afterReturn.includes(r))
     .map(r=>({ply:r.ply,critical:r.hit&&r.critical,returned:afterReturn.includes(r),shift:r.ply===shift?.ply,
       run:run.length>=3 && r.ply===run.at,confirmed:finished?!!r.confirmed:null}))
@@ -171,8 +216,8 @@ export function assess({moves,rows,white,elo,pool,pace,finished,events=[],prior=
     if(pivot && !moments.includes(pivot)) moments[0]=pivot;
   }
   const total=white?Math.ceil(moves.length/2):Math.floor(moves.length/2);
-  return {summary,priority,watched,alert,details:{version:1,finished,elo,pool,pace,
+  return {summary,priority,watched,alert:alertFinal,details:{version:1,finished,elo,pool,pace,
     total,excluded:total-n,matches,hardRate,near:percent(close,n),run,shift,jitter,verified,reliable,
-    own,group,afterReturn:afterReturn.length,signals,moments,
+    own,group,surge:jump,afterReturn:afterReturn.length,signals,moments,
     recent:prior.slice(0,6).map(r=>({at:r.at,pace:r.pace,n:r.n,match:percent(r.hits,r.n),elo:r.elo,loss:r.loss}))}};
 }

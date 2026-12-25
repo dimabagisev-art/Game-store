@@ -1,5 +1,5 @@
 // Точка входа: загрузка конфигурации, маршрутизация экранов, WebSocket, жизненный цикл сеанса.
-import { h, clear, toast } from './ui.js';
+import { h, clear, toast, modal } from './ui.js';
 import { t, setLang, detectLang, getLang, isLang } from './i18n.js';
 import { loadCounters, refreshMe, describeNotice } from './notices.js';
 import { S, prefs, applyPrefs, emit } from './state.js';
@@ -7,12 +7,14 @@ import * as A from './api.js';
 import * as C from './core.js';
 import { createKeystore, idbBackend, memoryBackend } from './keystore.js';
 import { createMessenger } from './messaging.js';
+import { withLanding } from './landing.js';
 import { renderLogin, renderRegister, renderForgot, renderReset, renderVerify, renderKeyRestore } from './auth.js';
 import { renderMain } from './chat-ui.js';
 import { openSettings } from './settings.js';
 import { openAdmin } from './admin.js';
 import { createCalls } from './calls.js';
 import { initNotifications } from './notify.js';
+import { resyncPush, disablePush, pushSupport, enablePush } from './push.js';
 import { loadTimeline, resetTimeline } from './timeline.js';
 import { showReceived } from './gifts.js';
 import { sfx } from './sounds.js';
@@ -64,9 +66,10 @@ async function route() {
     if (path === '/forgot' || path === '/register') return go('/');
     return startSession(S.me);
   }
-  if (path === '/register') return renderRegister(root, opts);
+  if (path === '/register') { await renderRegister(root, opts); return withLanding(root, { go, cta: false }); }
   if (path === '/forgot') return renderForgot(root, opts);
-  renderLogin(root, { ...opts, notice: S.config.announcement || null });
+  await renderLogin(root, { ...opts, notice: S.config.announcement || null });
+  withLanding(root, { go });
 }
 
 async function openKeystore(userId) {
@@ -96,6 +99,8 @@ async function startSession(user, { fresh = false } = {}) {
   loadCounters();
   mountMain();
   connectWs();
+  resyncPush(); setTimeout(askPush, 4000);
+  navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.t === 'push-resync') resyncPush(); });
   stopNotify = initNotifications((url) => { const m = url.match(/#\/c\/(\d+)/); if (m) main.select(Number(m[1])); });
   const m = location.hash.match(/^#\/c\/(\d+)/);
   if (m && S.convs.has(Number(m[1]))) main.select(Number(m[1]));
@@ -131,9 +136,26 @@ function teardownMain() {
   stopNotify?.(); stopNotify = null;
 }
 
+/** Один раз за аккаунт на устройстве предлагаем включить фоновые уведомления (разрешение браузер спросит только после нажатия кнопки). */
+function askPush() {
+  try {
+    const sup = pushSupport(), key = `pushAsked.${S.me?.id}`;
+    if (!S.me || !sup.ok || sup.needsInstall || Notification.permission !== 'default' || prefs.get(key, '0') === '1') return;
+    prefs.set(key, '1');
+    modal({
+      title: t('Получать сообщения, даже когда сайт закрыт?'),
+      body: h('div', { class: 'stack' },
+        h('p', { text: t('Мы покажем уведомление, когда вам напишут и вас нет в сети: кто пишет и что именно.') }),
+        h('p', { class: 'hint', text: t('Сообщения остаются зашифрованными: текст расшифровывается только на этом устройстве. Изменить подробности или выключить можно в Настройках → Уведомления.') })),
+      actions: [{ label: t('Не сейчас'), kind: 'sec' }, { label: t('Включить'), kind: '', onClick: async () => { const r = await enablePush('full'); toast(r.ok ? t('Фоновые уведомления включены') : t('Не удалось включить уведомления'), { error: !r.ok }); } }],
+    });
+  } catch { /* ignore */ }
+}
+
 async function logout(silent) {
   try { calls?.hangup(); } catch { /* звонка нет */ }
   resetTimeline();
+  try { await disablePush({ forget: false }); } catch { /* ignore */ } // уведомления этого аккаунта не должны приходить после выхода
   try { if (!silent) await A.post('/auth/logout'); } catch { /* уже вышли */ }
   clearTimeout(reconnectTimer);
   if (S.ws) { S.ws.onclose = null; S.ws.close(); S.ws = null; }

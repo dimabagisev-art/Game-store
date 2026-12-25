@@ -58,7 +58,7 @@ export function loadConfig(overrides = {}) {
       cookieName: isProd ? '__Host-gvm' : 'gvm',
       ttlMs: 30 * 24 * 3600 * 1000,
     },
-    bcryptCost: Number(env.BCRYPT_COST) || 11,
+    bcryptCost: Number(env.BCRYPT_COST) || (isProd ? 12 : 11),
 
     bot: { formTokenMinAgeMs: 2500, formTokenMaxAgeMs: 6 * 3600 * 1000 },
 
@@ -79,6 +79,14 @@ export function loadConfig(overrides = {}) {
     maxUploadMb: Math.min(15, Math.max(1, Number(env.MAX_UPLOAD_MB) || 8)),
     userQuotaMb: Number(env.USER_QUOTA_MB) || 100,
     maxAvatarKb: 120,
+
+    // Web Push. Ключи VAPID можно задать переменными, иначе сервер создаст их один раз и сохранит в базе (таблица push_vapid).
+    push: {
+      publicKey: env.VAPID_PUBLIC_KEY || '',
+      privateKey: env.VAPID_PRIVATE_KEY || '',
+      subject: env.VAPID_SUBJECT || env.RENDER_EXTERNAL_URL || 'mailto:admin@gamevault.example',
+      extraHosts: [],
+    },
 
     // Звонки (WebRTC). TURN нужен, если собеседники за строгими NAT; свой сервер или платный сервис — необязательно.
     ice: {

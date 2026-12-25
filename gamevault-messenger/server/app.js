@@ -16,6 +16,8 @@ import { monitorRoutes } from './routes/monitor.js';
 import { createHub } from './hub.js';
 import { createRbac } from './rbac.js';
 import { createCalls } from './calls.js';
+import { createPush } from './push.js';
+import { pushRoutes } from './routes/push.js';
 import { createEconomy } from './economy.js';
 import { economyRoutes } from './routes/economy.js';
 import { createGvam } from './gvam.js';
@@ -63,6 +65,7 @@ export async function createApp({ db, cfg }) {
   const sanctions = createSanctions({ db, hub });
   const spam = createSpam({ db, sanctions, audit, limits: cfg.spam });
   const calls = createCalls({ db, hub, cfg, sanctions, events });
+  const push = createPush({ db, cfg, events, hub, sender: cfg.pushSender });
   const monitor = createMonitor({ db, hub, calls, events, cfg });
   hub.onCloseHook(() => monitor.stop());
   const economy = createEconomy({ db, hub, audit, sanctions });
@@ -73,7 +76,7 @@ export async function createApp({ db, cfg }) {
   const verify = createVerify({ db, hub, audit, rbac });
   const support = createSupport({ db, hub, audit });
   const walletsec = createWalletSec({ db, cfg, hub, audit, gvam, nft, economy, market2: usernames });
-  const ctx = { db, cfg, events, monitor, mailer, sessions, audit, hub, rbac, sanctions, spam, calls, economy, gvam, nft, usernames, verify, support, walletsec };
+  const ctx = { db, cfg, events, push, monitor, mailer, sessions, audit, hub, rbac, sanctions, spam, calls, economy, gvam, nft, usernames, verify, support, walletsec };
   ctx.fair = createFairWorker(db);
   ctx.imagegen = createImageGen({ db, saveImage: (...a) => ctx.studioSaveImage(...a) });
   await gvam.market();
@@ -109,11 +112,11 @@ export async function createApp({ db, cfg }) {
       crossOriginEmbedderPolicy: false,
       // Камера и микрофон нужны только нашему сайту (звонки)
       permissionsPolicy: undefined,
-      hsts: cfg.isProd ? { maxAge: 15552000, includeSubDomains: true } : false,
+      hsts: cfg.isProd ? { maxAge: 31536000, includeSubDomains: true } : false,
     })
   );
   app.use((req, res, next) => {
-    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=()');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), interest-cohort=()');
     next();
   });
 
@@ -178,6 +181,7 @@ export async function createApp({ db, cfg }) {
   api.use('/admin', monitorRoutes(ctx));
   api.use('/admin/games', gameAdminRoutes(ctx));
   api.use('/games', gameRoutes(ctx));
+  api.use('/push', pushRoutes(ctx));
   api.use('/admin', adminRoutes(ctx));
   api.use('/admin', gvamAdminRoutes(ctx));
   api.use('/admin', socialAdminRoutes(ctx));

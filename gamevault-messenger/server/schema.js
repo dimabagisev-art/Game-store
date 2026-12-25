@@ -947,4 +947,44 @@ export const MIGRATIONS = [
         WHERE rated=1 AND black_id IS NOT NULL AND (state='active' OR (state='finished' AND result<>'*'))`,
     ],
   },
+  {
+    // 1.8.0: Web Push. Подписки браузеров привязаны к сессии (выход из аккаунта удаляет подписку каскадом),
+    // ключи VAPID создаются сервером один раз и лежат отдельно от публичных настроек.
+    id: '011_push_notifications',
+    up: [
+      `CREATE TABLE push_subscriptions (
+        id {ID},
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        session_id INTEGER REFERENCES sessions(id) ON DELETE CASCADE,
+        endpoint TEXT NOT NULL UNIQUE,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT 'full',
+        ua TEXT,
+        created_at TEXT NOT NULL,
+        last_ok_at TEXT,
+        fails INTEGER NOT NULL DEFAULT 0
+      )`,
+      `CREATE INDEX idx_push_user ON push_subscriptions(user_id)`,
+      `CREATE TABLE push_vapid (
+        id INTEGER PRIMARY KEY,
+        public_key TEXT NOT NULL,
+        private_key TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )`,
+    ],
+  },
+  {
+    // 1.8.0: рейтинг Glicko (как у chess.com). Старые рейтинги Elo сохраняются как стартовое значение, «неопределённость» RD
+    // оценивается по числу сыгранных партий. Столбец elo остаётся целым отображаемым рейтингом (его читают проверки честной игры).
+    id: '012_glicko_ratings',
+    up: [
+      `ALTER TABLE chess_ratings ADD COLUMN rating REAL`,
+      `ALTER TABLE chess_ratings ADD COLUMN rd REAL NOT NULL DEFAULT 350`,
+      `ALTER TABLE chess_ratings ADD COLUMN last_game_at TEXT`,
+      `ALTER TABLE chess_ratings ADD COLUMN peak INTEGER`,
+      `UPDATE chess_ratings SET rating = elo, peak = elo,
+         rd = CASE WHEN 350 - 22 * (wins + losses + draws) < 60 THEN 60 ELSE 350 - 22 * (wins + losses + draws) END`,
+    ],
+  },
 ];

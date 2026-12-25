@@ -65,7 +65,7 @@ export function arenaHome(host,data,{current,showMatch,resume,home,opponent,scor
   function ratings(full=false) {
     return h('div',{class:'arena-ratings'+(full?' detailed':'')},Object.entries(data.ratings).map(([k,r])=>
       h('button',{onclick:()=>k==='puzzle'?select('puzzle'):full?choosePool(k):select('history')},
-        badge(k),h('span',{text:labels[k]}),h('b',{text:r.elo}),
+        badge(k),h('span',{text:labels[k]}),h('b',{text:r.elo+(r.provisional?'?':''),title:r.provisional?t('Оценочный рейтинг: он ещё уточняется и меняется сильнее.'):t('Точность рейтинга ±{n}',{n:Math.round(r.rd*2)})}),
         full ? sub(t('Победы {w} · Ничьи {d} · Поражения {l}',{w:r.wins,d:r.draws,l:r.losses})) : null)));
   }
   function choosePool(k) {
@@ -138,7 +138,7 @@ export function arenaHome(host,data,{current,showMatch,resume,home,opponent,scor
   }
   function history() {
     panel.append(title(t('Мой рейтинг')),ratings(true),
-      sub(t('Стартовый Elo — 1000. В сетевых партиях рейтинг меняется после хода обеих сторон.')),
+      sub(t('Рейтинг считается по системе Glicko, как на chess.com: новичок стартует с 1200 и пока «оценочный» (знак «?»), поэтому первые партии двигают его сильнее. Новый контроль времени начинается с ближайшего по скорости рейтинга. В сетевых партиях рейтинг меняется после хода обеих сторон.')),
       title(t('Последние партии')),data.recent.length?list(data.recent):sub(t('Здесь появятся завершённые партии.')));
   }
   function select(page) {

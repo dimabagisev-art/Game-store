@@ -226,6 +226,12 @@ export function authRoutes(ctx) {
         await audit({ actor: user?.id ?? null, event: 'login_failed', ip: req.ip });
         throw new HttpError(401, 'Неверный логин или пароль.');
       }
+      // Пароль верен: если хеш создан с меньшей «стоимостью», чем сейчас настроено, тихо обновляем его.
+      try {
+        if (bcrypt.getRounds(user.password_hash) < cfg.bcryptCost) {
+          await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [await bcrypt.hash(password, cfg.bcryptCost), user.id]);
+        }
+      } catch { /* необязательное усиление: вход продолжается */ }
       if (user.status === 'pending') {
         const e = new HttpError(403, 'Подтвердите email: мы отправили вам письмо со ссылкой.');
         e.code = 'email_not_verified';

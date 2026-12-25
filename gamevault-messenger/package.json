@@ -1,6 +1,6 @@
 {
   "name": "gamevault-messenger",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "description": "GameVault Messenger — мессенджер со сквозным шифрованием",
   "private": true,
   "type": "module",
@@ -25,6 +25,7 @@
     "nodemailer": "^10.6.3",
     "pg": "^8.23.1",
     "stockfish": "11.0.0",
+    "web-push": "4.0.0",
     "ws": "^8.23.1"
   },
   "devDependencies": {
