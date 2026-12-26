@@ -39,7 +39,7 @@ export async function openWallet() {
     h('button', { class: 'btn sec', type: 'button', onclick: () => { m.close(); openCatalog(); } }, icon('gift', 'ico sm'), ' ', t('Каталог подарков')),
     h('button', { class: 'btn sec', type: 'button', onclick: () => { m.close(); openCollection(); } }, t('Мои подарки')),
     w.transfers.enabled ? h('button', { class: 'btn sec', type: 'button', onclick: () => openTransfer(w, () => refresh()) }, t('Перевод')) : null);
-  const m = modal({ title: t('Кошелёк'), wide: true, body: h('div', { class: 'stack' }, card, actions, h('h3', { text: t('История операций') }), list, more), actions: [{ label: t('Закрыть'), kind: 'sec' }] });
+  const m = modal({ title: t('Кошелёк'), wide: true, body: h('div', { class: 'stack' }, (S.me?.restrictions || []).some(r => (r.reason || '').startsWith('Карантин до проверки электронной почты') && (!r.expiresAt || Date.parse(r.expiresAt)>Date.now())) ? h('div', { class: 'banner bad', text: '🔒 Карантин аккаунта. Кошелёк заморожен администрацией. Обратитесь в поддержку.' }) : null, card, actions, h('h3', { text: t('История операций') }), list, more), actions: [{ label: t('Закрыть'), kind: 'sec' }] });
 
   function drawTop(prev = lastShown ?? w.balance) {
     countUp(balEl, w.balance, prev);
