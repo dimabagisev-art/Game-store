@@ -185,7 +185,11 @@ export function adminRoutes(ctx) {
     const id = parseInt(req.params.id, 10);
     const s = Number.isInteger(id) ? await db.get('SELECT id, user_id, kind, expires_at FROM sanctions WHERE id = ?', [id]) : null;
     if (!s) throw new HttpError(404, 'Наказание не найдено.');
-    const u = await db.get('SELECT id, role FROM users WHERE id = ?', [s.user_id]);
+    const u = await db.get('SELECT id, role, status FROM users WHERE id = ?', [s.user_id]);
+    if(u?.status==='deleted' && s.kind==='ban'){
+      if(req.user.role!=='owner') throw new HttpError(403,'Только для владельца.');
+      await ctx.reauth(req,'deleted_ban_revoke');
+    }
     if (u && u.id !== req.user.id) await touch(req.user, u);
     else if (u) throw new HttpError(403, 'Нельзя снять наказание с самого себя.');
     const reason = reasonOf(req.body);
@@ -346,7 +350,8 @@ export function adminRoutes(ctx) {
         await audit({actor:req.user.id,event:'access_exception',target:p.reporter_id,ip:req.ip,meta:{sanction:s.id,report:p.id}});
       } else if (s && !s.revoked_at) {
         if(s.user_id!==p.reporter_id || s.user_id===req.user.id) throw new HttpError(403,'Недостаточно прав.');
-        const u = await db.get('SELECT id, role FROM users WHERE id = ?', [s.user_id]);
+        const u = await db.get('SELECT id, role, status FROM users WHERE id = ?', [s.user_id]);
+        if(u?.status==='deleted') throw new HttpError(403,'Недостаточно прав.');
         if (u && u.id !== req.user.id) await touch(req.user, u);
         await checkLinkedRevoke(req,s.id);
         await sanctions.revoke(s.id, req.user.id, note || 'Апелляция удовлетворена');

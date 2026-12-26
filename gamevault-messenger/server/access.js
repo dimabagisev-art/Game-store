@@ -29,13 +29,13 @@ export async function bindBanDevices(tx,sanctionId,uid,created,expires,ownerOnly
   return rows.map(r=>r.tag);
 }
 
-export async function backfillBanDevices(tx){
+export async function backfillBanDevices(tx,status='active'){
   const now=nowIso();
   const bans=await tx.all(`SELECT s.id,s.user_id,s.created_at,s.expires_at
     FROM sanctions s JOIN users u ON u.id=s.user_id WHERE s.kind='ban' AND u.role<>'owner'
-    AND u.status='active' AND s.revoked_at IS NULL AND (s.expires_at IS NULL OR s.expires_at>?)
-    AND s.created_at>?`,[now,new Date(Date.now()-90*day).toISOString()]);
-  for(const ban of bans) await bindBanDevices(tx,ban.id,ban.user_id,ban.created_at,ban.expires_at);
+    AND u.status=? AND s.revoked_at IS NULL AND (s.expires_at IS NULL OR s.expires_at>?)
+    AND s.created_at>?`,[status,now,new Date(Date.now()-90*day).toISOString()]);
+  for(const ban of bans) await bindBanDevices(tx,ban.id,ban.user_id,ban.created_at,ban.expires_at,status==='deleted');
 }
 
 // Only exact, recent matches. Never take raw identifiers from a moderation request.

@@ -1034,4 +1034,9 @@ export const MIGRATIONS = [
     ],
     after:backfillBanDevices,
   },
+  {
+    id:'016_retained_ban_devices',
+    up:[],
+    after:tx=>backfillBanDevices(tx,'deleted'),
+  },
 ];

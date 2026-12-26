@@ -1,6 +1,6 @@
 // Админ-панель: экономика GVAM, верификации и заявки, чат поддержки (для сотрудников), панель владельца.
 // Любое действие проверяется на сервере отдельным правом; правки балансов и курса требуют причины и пишутся в журнал.
-import { h, clear, icon, modal, toast, confirmBox, fmtDay, fmtClock, debounce } from './ui.js';
+import { h, clear, icon, modal, toast, confirmBox, reauthBox, fmtDay, fmtClock, debounce } from './ui.js';
 import { t, tr } from './i18n.js';
 import { S } from './state.js';
 import * as A from './api.js';
@@ -150,6 +150,19 @@ export async function viewOwner(pane,openAppeals) {
     h('a',{class:'btn primary',href:'/control',text:t('Управление доступом к сайту')}),
     h('div',{class:'stats'},stat(t('Активные баны'),fmt(o.safety.bans)),stat(t('Спам-блокировки'),fmt(o.safety.spam)),
       stat(t('Расширенные запреты'),fmt(o.safety.linked)),h('button',{class:'btn sec',type:'button',onclick:openAppeals,text:t('Открытые апелляции')+' · '+fmt(o.safety.appeals)})),
+    o.deletedBans?.length?h('details',null,
+      h('summary',{text:t('Блокировки браузеров удалённых аккаунтов')+' · '+o.deletedBans.length}),
+      ...o.deletedBans.map(b=>{
+        const label='№'+b.id+' · '+t('Браузеров под ограничением')+' '+b.browsers+' · '+t('до {date}',{date:new Date(b.until_at).toLocaleString()});
+        return h('div',{class:'setrow'},h('span',{text:label}),h('button',{class:'btn small sec',text:t('Снять наказание'),onclick:async()=>{
+          const auth=await reauthBox(t('Снять наказание'),label+' · '+t('Будут сняты все ограничения этого бана. Аккаунт останется удалённым.'),{reason:true,danger:true});
+          if(!auth) return;
+          try{
+            await A.post('/admin/sanctions/'+b.id+'/revoke',auth);
+            await viewOwner(clear(pane),openAppeals);
+          }catch(e){errToast(e);}
+        }}));
+      })):null,
     h('div',{class:'hint',text:o.phoneRequired?t('Проверка номера включена'):t('Проверка номера выключена')}),
     h('div', { class: 'stats' }, ...Object.entries(c).map(([k, v]) => stat(({ users: t('Пользователей'), staff: t('Сотрудников'), verified: t('Верифицировано'), openSupport: t('Обращений в поддержку'), pendingVerify: t('Заявок на верификацию'), nft: t('NFT выпущено'), ownerReports: t('Жалоб, адресованных владельцу') })[k] || k, fmt(v)))),
     h('div', { class: 'notice', text: o.imagegen.configured ? t('Провайдер генерации изображений подключён.') : t('Провайдер генерации изображений не подключён (см. README: переменные IMAGEGEN_*). Студия работает с загрузкой фото и локальным NFT-стилизатором.') }),

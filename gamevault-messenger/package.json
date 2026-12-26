@@ -1,6 +1,6 @@
 {
   "name": "gamevault-messenger",
-  "version": "1.10.1",
+  "version": "1.10.2",
   "description": "GameVault Messenger — мессенджер со сквозным шифрованием",
   "private": true,
   "type": "module",

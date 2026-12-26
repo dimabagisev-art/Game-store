@@ -194,6 +194,10 @@ export function socialAdminRoutes(ctx) {
     if (req.user.role !== 'owner') throw new HttpError(403, 'Только для владельца.');
     const c = async (sql, p = []) => Number((await db.get(sql, p)).n);
     res.json({
+      deletedBans:await db.all(`SELECT s.id,COUNT(r.tag) AS browsers,MAX(r.until_at) AS until_at
+        FROM sanctions s JOIN users u ON u.id=s.user_id JOIN access_rules r ON s.id=r.sanction_id
+        WHERE u.status='deleted' AND s.kind='ban' AND s.revoked_at IS NULL AND (s.expires_at IS NULL OR s.expires_at>?)
+        AND r.kind='device' AND r.until_at>? GROUP BY s.id ORDER BY s.id DESC`,[nowIso(),nowIso()]),
       safety: await db.get(`SELECT
         (SELECT COUNT(DISTINCT user_id) FROM sanctions WHERE kind='ban' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)) AS bans,
         (SELECT COUNT(DISTINCT user_id) FROM sanctions WHERE kind='spam' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)) AS spam,

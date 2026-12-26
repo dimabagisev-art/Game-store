@@ -126,3 +126,27 @@ for(const kind of ['sqlite','pg']) test(kind+' default ban covers every known br
   assert.equal((await s.db.all('SELECT tag FROM access_rules WHERE sanction_id=?',[ownerBan.id])).length,0);
   await assert.rejects(sanctions.revoke(ownerBan.id,id,'invalid'),{status:403});
 });
+
+test('retained rules for deleted accounts can only be lifted with owner confirmation',async t=>{
+  const s=await startServer();
+  t.after(()=>s.close());
+  const {backfillBanDevices}=await import('../server/access.js');
+  const {deleteAccount}=await import('../server/accounts.js');
+  const c=new Client(s),owner=new Client(s);
+  const id=(await c.register('pastuser')).data.user.id;
+  await owner.login(s.cfg.adminEmail,s.cfg.adminPassword);
+  const ban=await s.db.get("INSERT INTO sanctions(user_id,kind,reason,created_at) VALUES(?,'ban','prior',?) RETURNING id",[id,new Date().toISOString()]);
+  await deleteAccount(s.db,id);
+  await s.db.tx(tx=>backfillBanDevices(tx,'deleted'));
+  const overview=async()=> (await owner.get('/admin/owner/overview')).data.deletedBans;
+  const items=await overview();
+  assert.equal(items[0].id,ban.id);
+  assert.equal(items[0].browsers,1);
+  assert.equal((await c.register('tryagain')).data.code,'access_limited');
+  const revoke=password=>owner.post('/admin/sanctions/'+ban.id+'/revoke',{reason:'Mistaken restriction',password});
+  assert.equal((await revoke('')).status,403);
+  assert.equal((await revoke(s.cfg.adminPassword)).status,200);
+  assert.deepEqual(await overview(),[]);
+  assert.equal((await s.db.get('SELECT status FROM users WHERE id=?',[id])).status,'deleted');
+  assert.equal((await c.register('tryagain')).status,201);
+});
