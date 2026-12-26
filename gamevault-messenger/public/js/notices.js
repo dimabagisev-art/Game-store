@@ -138,6 +138,13 @@ export function restrictionBanner() {
     clear(el);
     const rs = (S.me?.restrictions || []).filter((r) => r.kind !== 'warn' && (!r.expiresAt || Date.parse(r.expiresAt) > Date.now()));
     el.hidden = !rs.length;
+    const quarantine = rs.find(r => (r.reason || '').startsWith('Карантин до проверки электронной почты'));
+    if (quarantine) {
+      el.append(h('div', { class: 'banner bad' }, icon('shield'),
+        h('div', { class: 'grow' }, h('b', { text: '🔒 Аккаунт на карантине · Заморожен администрацией' }),
+          h('div', { text: 'Доступ ограничен до проверки электронной почты. Обратитесь в поддержку Neyvexa.' })),
+        h('button', { class: 'btn small', onclick: () => appeal(quarantine) }, t('Обжаловать'))));
+    }
     for (const r of rs) {
       el.append(h('div', { class: 'banner bad' }, icon('shield'), h('div', { class: 'grow' }, h('b', { text: r.kind === 'mute' ? t('Вам запрещено отправлять сообщения') : t('Включена спам-блокировка') }), h('div', { text: t('Причина: {reason}. {until}', { reason: r.reason || '—', until: r.expiresAt ? t('Действует до {date}.', { date: fmtDt(r.expiresAt) }) : t('Бессрочно.') }) })),
         h('button', { class: 'btn small', onclick: () => appeal(r) }, t('Обжаловать'))));
