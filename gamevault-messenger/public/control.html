@@ -1,21 +1,56 @@
 <!doctype html>
-<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>GameVault · Управление</title><link rel="stylesheet" href="/control/panel.css">
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Управление доступом · GameVault</title>
+  <link rel="stylesheet" href="/control/panel.css">
+</head>
+<body>
 <main>
-<small>GAMEVAULT &nbsp; / &nbsp; ВЛАДЕЛЕЦ</small><h1>Доступ к сайту</h1>
-<p id="status" role="status">Проверяем доступ…</p>
-<form hidden>
-<fieldset id="settings">
-<label>Состояние сайта<select id="mode"><option value="open">Открыт</option><option value="maintenance">Технические работы</option><option value="blackout">Закрыт бессрочно</option></select></label>
-<h2>Адам Протект</h2>
-<label>Права<select id="policy"><option value="off">Выключен</option><option value="observe">Только анализ</option><option value="report">Анализ и обращения</option><option value="freeze">Обращения и пауза на 45 секунд</option></select></label>
-<label>Чувствительность<select id="sensitivity"><option value="low">Низкая</option><option value="normal">Обычная</option><option value="high">Повышенная</option></select></label>
-<div id="warning" hidden><p>Сеансы связи прервутся. Новые запросы и фоновые задачи остановятся. Для открытия перейдите на /control. Сохраните этот ключ отдельно на случай смены IP или устройства.</p>
-<code id="secret"></code><label><input type="checkbox" id="saved"> Ключ сохранён, закрыть сайт</label></div>
-</fieldset>
-<label>Пароль владельца<input id="password" type="password" required autocomplete="current-password"></label>
-<label>Свежий код 2FA<input id="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"></label>
-<label id="backup" hidden>Резервный ключ при смене сети или устройства<input id="key" autocomplete="off" type="password"></label>
-<button>Применить</button><p role="alert" id="error"></p>
-</form><a href="/">Вернуться на сайт</a>
-</main><script type="module" src="/control/panel.js"></script></html>
+  <header><div class="brand">GameVault</div><span class="pill" id="badge">Проверка…</span></header>
+  <h1 id="title">Управление сайтом</h1>
+  <p id="status" role="status">Проверяем доступ…</p>
+  <noscript>Для входа включите JavaScript.</noscript>
+  <div id="home" hidden>
+    <section>
+      <h2>Ограничить доступ</h2>
+      <p>Чаты, звонки и игры станут недоступны. В обоих режимах сайт откроется только по вашей команде.</p>
+      <button class="option" id="maintenance"><span class="mark" aria-hidden="true"><svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor"><path d="M5 4h3.5v12H5zM11.5 4H15v12h-3.5z"/></svg></span><span>Технические работы<small>Показать посетителям сообщение об обновлении</small></span></button>
+      <button class="option stop" id="blackout"><span class="mark" aria-hidden="true"><svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor"><rect x="4" y="4" width="12" height="12" rx="2"/></svg></span><span>Закрыть бессрочно<small>Сообщить, что дата открытия неизвестна</small></span></button>
+    </section>
+    <details><summary>Адам Протект</summary>
+      <label>Права<select id="policy"><option value="off">Выключен</option><option value="observe">Только анализ</option><option value="report">Анализ и обращения</option><option value="freeze">Обращения и пауза на 45 секунд</option></select></label>
+      <label>Чувствительность<select id="sensitivity"><option value="low">Низкая</option><option value="normal">Обычная</option><option value="high">Повышенная</option></select></label>
+      <button id="savePolicy" class="secondary">Подтвердить настройки</button>
+    </details>
+    <details><summary>Последние действия</summary><ul id="history"></ul></details>
+  </div>
+  <section id="prepare" hidden>
+    <h2>Сохраните ключ закрытия</h2>
+    <p>Он потребуется при смене сети, браузера или устройства. Сохраните его отдельно от телефона с 2FA. Никому не отправляйте ключ.</p>
+    <code id="secret"></code>
+    <div class="actions"><button id="copy" class="secondary">Скопировать</button><button id="download" class="secondary">Скачать .txt</button></div>
+    <p id="copied" role="status"></p>
+    <p id="remainder"></p>
+    <button class="primary" id="next">Я сохранил ключ →</button>
+  </section>
+  <form id="access" method="post" hidden>
+    <label id="match" hidden>Последние 6 символов ключа закрытия<input id="confirm" autocomplete="off" maxlength="6" pattern="[a-fA-F0-9]{6}" spellcheck="false"></label>
+    <label>Пароль владельца<input id="password" type="password" required autocomplete="current-password" maxlength="200"></label>
+    <label id="authenticator">Код из приложения 2FA<input id="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000"></label>
+    <label id="emergency" hidden>Одноразовый резервный код 2FA<input id="recovery" autocomplete="off" spellcheck="false" placeholder="xxxxx-xxxxx" maxlength="11" type="password">
+      <small>Подойдёт один из неиспользованных кодов, выданных при настройке 2FA. После открытия он перестанет действовать.</small></label>
+    <label id="backup" hidden>Ключ закрытия<input id="key" autocomplete="off" type="password" placeholder="48 символов" maxlength="80">
+      <small id="reason">Используйте ключ, сохранённый при закрытии сайта.</small></label>
+    <button class="link" type="button" id="switch" hidden>Нет доступа к приложению 2FA?</button>
+    <button class="primary" id="submit" type="submit">Открыть сайт</button>
+  </form>
+  <p role="alert" id="error"></p>
+  <button id="back" class="link" hidden>← Назад</button>
+  <footer><span>Панель владельца</span><a href="/">На главную</a></footer>
+</main>
+<script type="module" src="/control/panel.js"></script>
+</body>
+</html>
