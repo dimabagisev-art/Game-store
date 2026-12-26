@@ -174,6 +174,7 @@ async function migrate(db) {
     await db.tx(async (t) => {
       const blobType = db.kind === 'pg' ? 'BYTEA' : 'BLOB';
       for (const stmt of m.up) await t.run(stmt.replaceAll('{ID}', idType).replaceAll('{BLOB}', blobType));
+      if(m.after) await m.after(t);
       await t.run('INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)', [m.id, new Date().toISOString()]);
     });
   }

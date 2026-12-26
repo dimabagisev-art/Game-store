@@ -171,13 +171,13 @@ export function adminRoutes(ctx) {
       await ctx.reauth(req,'linked_ban');
       rules=await rulesFor(db,cfg,u.id,scope);
     }
-    const out = await sanctions.issue({ userId: u.id, kind, reason, duration, by: req.user.id,rules });
-    await audit({ actor: req.user.id, event: 'sanction_' + kind, target: u.id, ip: req.ip, reason, next: { id: out.id, duration, scope, expiresAt: out.expiresAt } });
-    res.status(201).json({ ok: true, id: out.id, expiresAt: out.expiresAt });
+    const out = await sanctions.issue({ userId: u.id, kind, reason, duration, by: req.user.id,rules,ownerOnly:scope!=='account' });
+    await audit({ actor: req.user.id, event: 'sanction_' + kind, target: u.id, ip: req.ip, reason, next: { id: out.id, duration, scope, deviceCount:out.deviceCount, expiresAt: out.expiresAt } });
+    res.status(201).json({ ok: true, id: out.id, deviceCount:out.deviceCount, expiresAt: out.expiresAt });
   }));
 
   async function checkLinkedRevoke(req,id){
-    if(req.user.role!=='owner' && await db.get('SELECT 1 AS n FROM access_rules WHERE sanction_id=? AND until_at>?',[id,nowIso()]))
+    if(req.user.role!=='owner' && await db.get('SELECT 1 AS n FROM access_rules WHERE sanction_id=? AND owner_only=1 AND until_at>?',[id,nowIso()]))
       throw new HttpError(403,'Только для владельца.');
   }
 

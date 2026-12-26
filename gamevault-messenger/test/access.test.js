@@ -74,3 +74,55 @@ test('parallel DM fanout without fingerprints triggers a temporary restriction',
   assert.equal(results.filter(x=>x.status==='rejected').length,3);
   assert.ok((await sanctions.active(id)).spam.expires_at);
 });
+
+for(const kind of ['sqlite','pg']) test(kind+' default ban covers every known browser and protects the owner',async t=>{
+  const s=await startServer(kind);
+  t.after(()=>s.close());
+  const owner=new Client(s),first=new Client(s);
+  const ownerId=(await owner.login(s.cfg.adminEmail,s.cfg.adminPassword)).data.user.id;
+  const id=(await first.register('manybrowsers')).data.user.id;
+  const peer=new Client(s);
+  await peer.register('otheruser');
+  const browsers=[first];
+  for(let n=1;n<8;n++){
+    const user=new Client(s);
+    assert.equal((await user.login('manybrowsers')).status,200);
+    browsers.push(user);
+  }
+  // A logged-out browser last seen over a month ago, and a forgotten browser
+  // still signed in. Both should count exactly once.
+  const {deviceTag,backfillBanDevices}=await import('../server/access.js');
+  const cookie=s.cfg.session.cookieName+'d';
+  const older=deviceTag(first.jar.get(cookie));
+  await s.db.run('DELETE FROM sessions WHERE user_id=? AND device_hash=?',[id,older]);
+  await s.db.run('UPDATE known_devices SET last_seen_at=? WHERE device_hash=?',[new Date(Date.now()-50*86400000).toISOString(),older]);
+  const forgotten=deviceTag(browsers[1].jar.get(cookie));
+  assert.equal((await browsers[1].del('/me/devices/'+forgotten.slice(0,16))).status,200);
+  assert.equal((await owner.get('/admin/users/'+id)).data.access.device,8);
+  const {sanctions}=s.app.locals.ctx;
+  await assert.rejects(sanctions.issue({...ban,userId:ownerId,by:id}),{status:403});
+  await assert.rejects(sanctions.issue({...ban,userId:id,by:id}),{status:403});
+  const issued=await owner.post('/admin/users/'+id+'/sanction',{...ban,scope:'account'});
+  assert.equal(issued.data.deviceCount,8);
+  for(const browser of browsers){
+    assert.equal((await browser.get('/auth/me')).data.user,null);
+    assert.equal((await login(browser,'otheruser')).data.ban.linked,true);
+  }
+  assert.equal((await first.register('signupagain')).data.code,'access_limited');
+  assert.equal((await new Client(s).login('manybrowsers')).data.ban.linked,false);
+  assert.equal((await peer.get('/auth/me')).data.user.username,'otheruser');
+  assert.equal((await first.login(s.cfg.adminEmail,s.cfg.adminPassword)).status,200);
+  await owner.post('/admin/sanctions/'+issued.data.id+'/revoke',{reason:'Test cleanup'});
+  assert.equal((await login(browsers[1],'otheruser')).status,200);
+  const start=Date.now()-7*86400000;
+  const insert=async uid=>s.db.get("INSERT INTO sanctions(user_id,kind,reason,created_at) VALUES(?,'ban','migration',?) RETURNING id",[uid,new Date(start).toISOString()]);
+  const oldBan=await insert(id);
+  const ownerBan=await insert(ownerId);
+  await s.db.tx(backfillBanDevices);
+  await s.db.tx(backfillBanDevices);
+  const rows=await s.db.all('SELECT until_at FROM access_rules WHERE sanction_id=?',[oldBan.id]);
+  assert.equal(rows.length,7);
+  assert.ok(rows.every(x=>Date.parse(x.until_at)===start+90*86400000));
+  assert.equal((await s.db.all('SELECT tag FROM access_rules WHERE sanction_id=?',[ownerBan.id])).length,0);
+  await assert.rejects(sanctions.revoke(ownerBan.id,id,'invalid'),{status:403});
+});

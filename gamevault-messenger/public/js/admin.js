@@ -208,28 +208,30 @@ async function openUser(id, onChange) {
       const dur = sel(DURATIONS.filter((d) => d !== 'permanent' || can(S.me, 'sanctions.permanent')).map((d) => [d, durationLabel(d)]), '24h');
       const reason = h('input', { maxlength: 300, placeholder: t('Причина (обязательно, её увидит пользователь)') });
       const access=r.access||{};
-      const scopes=[['account',t('Только аккаунт')]];
-      if(access.device) scopes.push(['device',t('Аккаунт и браузеры')+' ('+access.device+')']);
-      if(access.ip) scopes.push(['ip',t('Аккаунт и последний IP')]);
-      if(access.device && access.ip) scopes.push(['both',t('Аккаунт, IP и браузеры')]);
-      if(access.phone) scopes.push(['phone',t('Аккаунт и подтверждённый номер')]);
-      if(access.device && access.ip && access.phone) scopes.push(['all',t('Все доступные признаки')]);
+      const coverage=t('Аккаунт и все известные браузеры')+(access.device!=null?' ('+access.device+')':'');
+      const scopes=[['account',coverage]];
+      if(access.ip) scopes.push([access.device?'both':'ip',t('Дополнительно заблокировать IP')]);
+      if(access.phone) scopes.push(['phone',t('Дополнительно заблокировать номер')]);
+      if(access.ip && access.phone) scopes.push(['all',t('Дополнительно заблокировать IP и номер')]);
       const scope=sel(scopes,'account');
       scope.setAttribute('aria-label',t('Область блокировки'));
       const risk=t('Блокировка по IP затронет всех пользователей общей сети на срок до суток. Для браузеров и подтверждённого номера предел составляет 90 дней.');
-      const extra=h('div',{class:'stack'},scope,h('div',{class:'hint',text:risk}));
-      kind.onchange = () => { dur.disabled = kind.value === 'warn'; extra.hidden=kind.value!=='ban'||!r.access; };
+      const warning=t('Бан затронет все сохранённые браузеры на срок до 90 дней. На общем устройстве другие пользователи тоже могут потерять доступ.');
+      const extra=h('div',{class:'stack'},h('b',{text:coverage}),scopes.length>1?scope:null,
+        h('div',{class:'hint',text:warning}));
+      kind.onchange = () => { dur.disabled = kind.value === 'warn'; extra.hidden=kind.value!=='ban'; };
       kind.onchange();
       body.append(h('h3', { text: t('Выдать наказание') }), h('div', { class: 'row', style: 'flex-wrap:wrap' }, kind, dur, reason,extra,
         h('button', { class: 'btn small danger', onclick: act(async () => {
           const body={kind:kind.value,duration:dur.value,reason:reason.value,scope:kind.value==='ban'?scope.value:'account'};
           if(body.scope!=='account'){
-            const auth=await reauthBox(t('Подтвердите блокировку'),scope.selectedOptions[0].text+'. '+risk,{danger:true});
+            const auth=await reauthBox(t('Подтвердите блокировку'),u.username+' · '+coverage+'. '+scope.selectedOptions[0].text+'. '+risk,{danger:true});
             if(!auth) return;
             body.password=auth.password;
-          }
-          await A.post(`/admin/users/${id}/sanction`,body);
-          toast(t('Наказание выдано'));
+          } else if(body.kind==='ban' && !await confirmBox(t('Подтвердите блокировку'),
+            '@'+u.username+' · '+durationLabel(body.duration)+' · '+coverage+'. '+warning,{danger:true})) return;
+          const result=await A.post(`/admin/users/${id}/sanction`,body);
+          toast(t('Наказание выдано')+(body.kind==='ban'?' · '+t('Браузеров под ограничением')+' '+result.deviceCount:''));
         }) }, t('Выдать'))));
     } else if (u.role !== 'user') body.append(h('div', { class: 'hint', text: t('Сотрудников с равными или более высокими правами наказывать нельзя.') + ` (${roleLabel(target)})` }));
     // действия

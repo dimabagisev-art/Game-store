@@ -14,13 +14,13 @@ export function createSessions({ db, cfg }) {
   const { cookieName, ttlMs } = cfg.session;
   const cookieOpts = { httpOnly: true, secure: cfg.isProd, sameSite: 'lax', path: '/', maxAge: ttlMs };
 
-  async function create(req, res, userId) {
+  async function create(req, res, userId, deviceHash) {
     const token = newToken();
     const now = Date.now();
     await db.run(
-      'INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at, user_agent, ip) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at, user_agent, ip, device_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       [hashToken(token), userId, new Date(now).toISOString(), new Date(now).toISOString(), new Date(now + ttlMs).toISOString(),
-        String(req.get('user-agent') || '').slice(0, 200), req.ip || null]
+        String(req.get('user-agent') || '').slice(0, 200), req.ip || null, deviceHash]
     );
     res.cookie(cookieName, token, cookieOpts);
   }
@@ -35,7 +35,7 @@ export function createSessions({ db, cfg }) {
   async function userFromToken(token,keys) {
     if (typeof token !== 'string' || token.length < 20 || token.length > 100) return null;
     const row = await db.get(
-      `SELECT ${USER_COLS}, u.verified_phone_tag, s.id AS session_id, s.last_used_at AS session_used
+      `SELECT ${USER_COLS}, u.verified_phone_tag, s.device_hash AS session_device, s.id AS session_id, s.last_used_at AS session_used
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ? AND s.expires_at > ?`,
       [hashToken(token), nowIso()]
@@ -52,6 +52,8 @@ export function createSessions({ db, cfg }) {
       await db.run('DELETE FROM sessions WHERE user_id = ?', [row.id]);
       return null;
     }
+    if(keys && row.session_device) keys.sessionDevice=row.session_device;
+    delete row.session_device;
     if(keys && await linkedBan(db,keys,row)) return null;
     delete row.verified_phone_tag;
     row.mute = lim.find((x) => x.kind === 'mute') || null;

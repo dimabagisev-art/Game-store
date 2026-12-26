@@ -67,7 +67,7 @@ export function createAppeals({db,cfg,sanctions,audit}){
         [user.id,new Date(Date.now()-86400000).toISOString()]);
       if(Number(n.n)>=3) throw new HttpError(429,'Дождитесь ответа модератора.');
       const id=await createReport(tx,{reporterId:user.id,reportedId:user.id,category:'appeal',details:text,sanctionId:ban.id});
-      if(ban.linked || await tx.get('SELECT 1 AS n FROM access_rules WHERE sanction_id=? AND until_at>?',[ban.id,nowIso()]))
+      if(ban.linked || await tx.get('SELECT 1 AS n FROM access_rules WHERE sanction_id=? AND owner_only=1 AND until_at>?',[ban.id,nowIso()]))
         await tx.run("UPDATE reports SET linked_access=?,route='owner' WHERE id=?",[ban.linked?1:0,id]);
       return id;
     });

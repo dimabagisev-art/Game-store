@@ -5,6 +5,8 @@
 // Важно про шифрование: сервер хранит только шифртекст (message_envelopes.envelope) и метаданные
 // (кто, кому, когда). Содержимое сообщений, имена и типы файлов, реакции и ответы — внутри конвертов.
 
+import {backfillBanDevices} from './access.js';
+
 export const MIGRATIONS = [
   {
     id: '001_init',
@@ -1023,5 +1025,13 @@ export const MIGRATIONS = [
       'CREATE INDEX appeal_lookup ON reports(reporter_id,sanction_id,category,id)',
       'CREATE INDEX spam_recent ON spam_events(user_id,kind,created_at,ref)',
     ],
+  },
+  {
+    id:'015_all_browsers',
+    up:[
+      'ALTER TABLE sessions ADD COLUMN device_hash TEXT',
+      'ALTER TABLE access_rules ADD COLUMN owner_only INTEGER NOT NULL DEFAULT 1',
+    ],
+    after:backfillBanDevices,
   },
 ];

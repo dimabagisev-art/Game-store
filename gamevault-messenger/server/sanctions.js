@@ -1,3 +1,4 @@
+import {bindBanDevices} from './access.js';
 import { HttpError, nowIso } from './util.js';
 
 export const KINDS = ['ban', 'mute', 'warn', 'spam'];
@@ -17,19 +18,25 @@ export function createSanctions({ db, hub }) {
   }
 
   /** duration — ключ из DURATIONS; для автоматических наказаний можно передать ms напрямую. */
-  async function issue({ userId, kind, reason, duration, ms: customMs, by = null, source = 'manual', reportId = null, rules=[] }) {
+  async function issue({ userId, kind, reason, duration, ms: customMs, by = null, source = 'manual', reportId = null, rules=[], ownerOnly=false }) {
     if (!KINDS.includes(kind)) throw new HttpError(400, 'Неизвестный тип наказания.', 'kind');
     if (customMs == null && !Object.hasOwn(DURATIONS, duration) && kind !== 'warn') throw new HttpError(400, 'Неверный срок.', 'duration');
     const ms = kind === 'warn' ? null : customMs ?? DURATIONS[duration];
     const now = Date.now();
     const expires = kind === 'warn' || ms == null ? null : new Date(now + ms).toISOString();
     const row = await db.tx(async tx=>{
+      if(kind==='ban'){
+        if(by!=null && Number(by)===Number(userId)) throw new HttpError(403,'Нельзя применить это действие к самому себе.');
+        const target=await tx.get('SELECT role FROM users WHERE id=?',[userId]);
+        if(target?.role==='owner') throw new HttpError(403,'Владельца трогать нельзя.');
+      }
       const entry=await tx.get(
       `INSERT INTO sanctions (user_id, kind, reason, source, created_by, created_at, expires_at, report_id)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       [userId, kind, reason, source, by, new Date(now).toISOString(), expires, reportId]
     );
       if(kind==='ban'){
+        entry.devices=await bindBanDevices(tx,entry.id,userId,new Date(now).toISOString(),expires,ownerOnly);
         for(const r of rules) await tx.run('INSERT INTO access_rules(sanction_id,kind,tag,until_at) VALUES(?,?,?,?)',
           [entry.id,r.kind,r.value,expires && expires<r.limit?expires:r.limit]);
         await tx.run('DELETE FROM sessions WHERE user_id = ?', [userId]);
@@ -38,15 +45,20 @@ export function createSanctions({ db, hub }) {
     });
     if (kind === 'ban') {
       hub?.disconnectUser(userId);
-      if(rules.length) hub?.disconnectLinked(new Set(rules.map(r=>r.value)));
+      if(row.devices.length || rules.length) hub?.disconnectLinked(new Set([...row.devices,...rules.map(r=>r.value)]));
     }
     await notice(userId, kind === 'warn' ? 'warning' : 'sanction', { id: row.id, kind, reason, expiresAt: expires });
-    return { id: row.id, expiresAt: expires };
+    return { id: row.id, expiresAt: expires, deviceCount:row.devices?.length };
   }
 
   async function revoke(id, by, note) {
     const s = await db.get('SELECT id, user_id, kind, revoked_at FROM sanctions WHERE id = ?', [id]);
     if (!s) throw new HttpError(404, 'Наказание не найдено.');
+    if(s.kind==='ban'){
+      if(Number(by)===Number(s.user_id)) throw new HttpError(403,'Нельзя снять наказание с самого себя.');
+      const target=await db.get('SELECT role FROM users WHERE id=?',[s.user_id]);
+      if(target?.role==='owner') throw new HttpError(403,'Владельца трогать нельзя.');
+    }
     if (s.revoked_at) throw new HttpError(409, 'Наказание уже отменено.');
     await db.run('UPDATE sanctions SET revoked_at = ?, revoked_by = ?, revoke_reason = ? WHERE id = ?', [nowIso(), by, note, id]);
     await notice(s.user_id, 'sanction_revoked', { id: s.id, kind: s.kind });

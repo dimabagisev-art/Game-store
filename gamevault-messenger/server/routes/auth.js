@@ -105,6 +105,7 @@ export function authRoutes(ctx) {
       }
     }
     res.cookie(deviceCookie, token, deviceOpts);
+    return h;
   }
 
   async function issueEmailToken(userId, kind, ttlMs) {
@@ -194,8 +195,7 @@ export function authRoutes(ctx) {
         await sendVerification(req, id, mail);
         return res.status(201).json({ needsVerification: true });
       }
-      await sessions.create(req, res, id);
-      await trackDevice(req, res, id);
+      await sessions.create(req,res,id,await trackDevice(req,res,id));
       res.status(201).json({ user: await loadSelf(db, id) });
     })
   );
@@ -299,8 +299,7 @@ export function authRoutes(ctx) {
         if(!result.changes) throw bad('Повторите вход для отправки обращения.');
       }
       await db.run('UPDATE users SET last_seen_at = ? WHERE id = ?', [nowIso(), user.id]);
-      await sessions.create(req, res, user.id);
-      await trackDevice(req, res, user.id);
+      await sessions.create(req,res,user.id,await trackDevice(req,res,user.id));
       await audit({ actor: user.id, event: 'login_ok', ip: req.ip });
       res.json({ user: await loadSelf(db, user.id) });
     })
