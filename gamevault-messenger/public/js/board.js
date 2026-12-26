@@ -11,16 +11,32 @@ const shapes = {
   q: ['M14 37L7 13 18 22 17 9 25 22 33 9 32 22 43 13 36 37Z', 'M14 32Q25 29 36 32M17 8V7M33 8V7M7 12V11M43 12V11'],
   k: ['M14 37C13 30 4 22 12 16Q17 12 25 18Q33 12 38 16C46 22 37 30 36 37Z', 'M25 4V24M19 9H31M13 32Q25 28 37 32'],
 };
+let serial=0;
 export function piece(letter) {
   const [shape, lines] = shapes[letter.toLowerCase()];
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('class', 'chess-piece ' + (letter === letter.toUpperCase() ? 'ivory' : 'onyx'));
   svg.setAttribute('viewBox', '0 0 50 50');
   svg.setAttribute('aria-hidden', 'true');
-  for (const d of [shape, 'M13 37H37L41 43H9Z', lines]) {
+  const ns=svg.namespaceURI;
+  const ivory=letter===letter.toUpperCase();
+  const gradient=document.createElementNS(ns,'linearGradient');
+  gradient.id='stone-'+(++serial);
+  gradient.setAttribute('x2','90%');
+  gradient.setAttribute('y2','35%');
+  const colors=ivory?['#e1c29a','#fffdf3','#fff4da','#c49c78']:['#17202f','#506078','#29374b','#111928'];
+  colors.forEach((color,i)=>{
+    const stop=document.createElementNS(ns,'stop');
+    stop.setAttribute('offset',[0,.29,.62,1][i]);
+    stop.setAttribute('stop-color',color);
+    gradient.append(stop);
+  });
+  svg.append(gradient);
+  for (const d of [shape, 'M14 36Q25 34 36 36L40 41Q42 45 37 45H13Q8 45 10 41Z', lines]) {
     const p = document.createElementNS(svg.namespaceURI, 'path');
     p.setAttribute('d', d);
     if (d === lines) p.setAttribute('fill', 'none');
+    else p.style.fill='url(#'+gradient.id+')';
     svg.append(p);
   }
   return svg;
@@ -62,6 +78,7 @@ export function board({ fen, color, last, check, legal = [] }, choose) {
         fig.style.setProperty('--dx', (shift.charCodeAt(0)-file.charCodeAt(0))*dir*100 + '%');
         fig.style.setProperty('--dy', (rank-Number(shift[1]))*dir*100 + '%');
         fig.classList.add('land');
+        if(letter.toLowerCase()==='n') fig.classList.add('leap');
       }
       cell.append(fig);
     }

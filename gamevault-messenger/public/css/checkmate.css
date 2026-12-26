@@ -246,3 +246,20 @@
   .own-checks > summary > b { grid-column:2; justify-self:start; }
   .own-checks > summary > .ico:last-child { grid-column:3; grid-row:1; }
 }
+
+/* Adam Protect and full-screen play */
+.adam-info[hidden]{display:none}
+.adam-info { display:grid;gap:6px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(115deg,#16bb971a,#348fde0d);font-size:.86rem;line-height:1.45;overflow-wrap:anywhere }
+.adam-info b { color:var(--accent);font-variant-numeric:tabular-nums }
+.adam-info.hold { background:#e8ac351c;border-color:#cf994a80 }
+.games-window.modal.wide.arena-window.arena-full { position:fixed;inset:0;width:100%;height:100dvh;max-width:none;max-height:none;border:0;border-radius:0 }
+.arena-full .match-grid { width:min(100%,1250px);margin:auto }
+.arena-full .board-wrap { width:min(100%,max(265px,100dvh - 190px));margin:auto }
+.arena-window .adam-expand { margin-left:auto;flex-shrink:0 }
+.chess-cell .chess-piece {filter:drop-shadow(0 2px 1px #07131e4a)}
+@media(max-width:480px){.arena-window:has(.adam-expand)>.modal-h h2{font-size:.94rem}.arena-window .adam-expand{font-size:.78rem;padding:7px}}
+@media(prefers-reduced-motion:no-preference) {
+  .chess-cell.picked .chess-piece { transform:translateY(-5%) scale(1.06);transition:transform .14s }
+  .chess-cell .chess-piece.land.leap { animation:horseLeap .32s ease-out;z-index:2 }
+  @keyframes horseLeap {from{transform:translate(var(--dx),var(--dy))}50%{transform:translate(calc(var(--dx) * .45),calc(var(--dy) * .45 - 24%)) scale(1.13)}to{transform:none}}
+}

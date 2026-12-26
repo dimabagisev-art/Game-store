@@ -987,4 +987,20 @@ export const MIGRATIONS = [
          rd = CASE WHEN 350 - 22 * (wins + losses + draws) < 60 THEN 60 ELSE 350 - 22 * (wins + losses + draws) END`,
     ],
   },
+  {
+    id: '013_operations_adam',
+    up: [
+      `CREATE TABLE site_control (
+        id INTEGER PRIMARY KEY, mode TEXT NOT NULL DEFAULT 'open', since_at TEXT,
+        locked_by INTEGER, device_hash TEXT, recovery_hash TEXT, network_hash TEXT, agent_hash TEXT,
+        policy TEXT NOT NULL DEFAULT 'freeze', sensitivity TEXT NOT NULL DEFAULT 'normal',
+        revision INTEGER NOT NULL DEFAULT 0
+      )`,
+      'INSERT INTO site_control(id) VALUES (1)',
+      'ALTER TABLE chess_games ADD COLUMN hold_until TEXT',
+      'ALTER TABLE chess_games ADD COLUMN hold_reason TEXT',
+      'ALTER TABLE chess_attention ADD COLUMN fullscreen_exit INTEGER NOT NULL DEFAULT 0',
+      'ALTER TABLE users ADD COLUMN chess_region TEXT',
+    ],
+  },
 ];

@@ -412,6 +412,7 @@ async function viewSettings(pane) {
   const ann = h('input', { maxlength: 300, value: settings.announcement || '', placeholder: t('Текст объявления над входом (необязательно)') });
   const mail = h('input', { type: 'email', maxlength: 254, value: settings.contact_email || '', placeholder: 'privacy@example.com' });
   const oper = h('input', { maxlength: 120, value: settings.operator_name || '', placeholder: t('Имя или название владельца сервиса') });
+  if(S.me.role==='owner') pane.append(h('a',{class:'btn sec',href:'/control'},'Управление сайтом · Адам Протект'));
   pane.append(field(t('Регистрация'), reg), field(t('Объявление'), ann),
     h('h3', { text: t('Политика конфиденциальности') }),
     h('div', { class: 'hint', text: t('Эти данные показываются пользователям в политике конфиденциальности: кто оператор данных и куда писать по вопросам персональных данных и жалобам.') }),

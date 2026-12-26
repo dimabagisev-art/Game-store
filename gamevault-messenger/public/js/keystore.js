@@ -75,19 +75,21 @@ export function createKeystore(backend, userId) {
     }
     return deviceKey;
   }
-  async function wrap(privJwk) {
+  const context = id => new TextEncoder().encode(JSON.stringify(['gvm-device-v2',String(userId),id]));
+  async function wrap(privJwk,id) {
     const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
-    const ct = await subtle.encrypt({ name: 'AES-GCM', iv }, await dk(), new TextEncoder().encode(JSON.stringify(privJwk)));
-    return { iv: b64u(iv), ct: b64u(ct) };
+    const ct = await subtle.encrypt({ name: 'AES-GCM', iv, additionalData:context(id) }, await dk(), new TextEncoder().encode(JSON.stringify(privJwk)));
+    return { v:2, iv: b64u(iv), ct: b64u(ct) };
   }
-  async function unwrap(w) {
-    const pt = await subtle.decrypt({ name: 'AES-GCM', iv: unb64u(w.iv) }, await dk(), unb64u(w.ct));
+  async function unwrap(w,id) {
+    if(w.v!==undefined && w.v!==2) throw new Error('Unsupported key storage version');
+    const pt = await subtle.decrypt({ name: 'AES-GCM', iv: unb64u(w.iv), ...(w.v===2?{additionalData:context(id)}:{}) }, await dk(), unb64u(w.ct));
     return JSON.parse(new TextDecoder().decode(pt));
   }
   const kk = (keyId) => `${userId}:${keyId}`;
 
   async function save(rec, current) {
-    await backend.put('keys', kk(rec.keyId), { keyId: rec.keyId, pubJwk: rec.pubJwk, wrapped: await wrap(rec.privJwk), current: !!current, createdAt: rec.createdAt || Date.now() });
+    await backend.put('keys', kk(rec.keyId), { keyId: rec.keyId, pubJwk: rec.pubJwk, wrapped: await wrap(rec.privJwk,rec.keyId), current: !!current, createdAt: rec.createdAt || Date.now() });
   }
 
   return {
@@ -102,7 +104,7 @@ export function createKeystore(backend, userId) {
       if (opened.has(keyId)) return opened.get(keyId);
       const r = await backend.get('keys', kk(keyId));
       if (!r) return null;
-      const id = await openIdentity({ keyId: r.keyId, pubJwk: r.pubJwk, privJwk: await unwrap(r.wrapped) });
+      const id = await openIdentity({ keyId: r.keyId, pubJwk: r.pubJwk, privJwk: await unwrap(r.wrapped,keyId) });
       opened.set(keyId, id);
       return id;
     },
@@ -117,10 +119,14 @@ export function createKeystore(backend, userId) {
     async exportRecords() {
       const all = await backend.all('keys', `${userId}:`);
       const out = [];
-      for (const r of all) out.push({ keyId: r.keyId, pubJwk: r.pubJwk, privJwk: await unwrap(r.wrapped), current: r.current, createdAt: r.createdAt });
+      for (const r of all) out.push({ keyId: r.keyId, pubJwk: r.pubJwk, privJwk: await unwrap(r.wrapped,r.keyId), current: r.current, createdAt: r.createdAt });
       return out;
     },
     async importRecords(records) {
+      // Validate every identity before replacing the current one.
+      if(!Array.isArray(records) || !records.length || records.filter(r=>r.current).length>1 ||
+         new Set(records.map(r=>r.keyId)).size!==records.length) throw new Error('Invalid key backup');
+      for(const r of records) await openIdentity(r);
       const all = await backend.all('keys', `${userId}:`);
       for (const r of all) if (r.current) await backend.put('keys', kk(r.keyId), { ...r, current: false });
       const cur = records.find((r) => r.current) || records[0];

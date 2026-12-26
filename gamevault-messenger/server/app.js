@@ -1,3 +1,4 @@
+import { mountControl } from './control.js';
 import path from 'node:path';
 import fs from 'node:fs';
 import express from 'express';
@@ -77,7 +78,7 @@ export async function createApp({ db, cfg }) {
   const support = createSupport({ db, hub, audit });
   const walletsec = createWalletSec({ db, cfg, hub, audit, gvam, nft, economy, market2: usernames });
   const ctx = { db, cfg, events, push, monitor, mailer, sessions, audit, hub, rbac, sanctions, spam, calls, economy, gvam, nft, usernames, verify, support, walletsec };
-  ctx.fair = createFairWorker(db);
+  ctx.fair = createFairWorker(db,undefined,hub);
   ctx.imagegen = createImageGen({ db, saveImage: (...a) => ctx.studioSaveImage(...a) });
   await gvam.market();
 
@@ -129,6 +130,7 @@ export async function createApp({ db, cfg }) {
     }
   });
 
+  await mountControl(app,ctx,publicDir);
   app.use(
     express.static(publicDir, {
       index: false,
@@ -209,7 +211,7 @@ export async function createApp({ db, cfg }) {
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {
     if (res.headersSent) return next(err);
-    const isApi = req.path.startsWith('/api/');
+    const isApi = req.path.startsWith('/api/') || req.path.startsWith('/control/');
     const send = (status, message, extra = {}) =>
       isApi ? res.status(status).json({ error: message, ...extra }) : res.status(status).type('text/plain').send(message);
     if (err.type === 'entity.parse.failed') return send(400, 'Некорректные данные запроса.');

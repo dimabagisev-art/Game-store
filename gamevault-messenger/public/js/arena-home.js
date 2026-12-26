@@ -1,3 +1,4 @@
+import { regionOption } from './adam.js';
 import { h, icon, toast } from './ui.js';
 import { t } from './i18n.js';
 import { S, prefs } from './state.js';
@@ -36,7 +37,7 @@ export const delta=n=>n>0?'+'+n:String(n);
 export const paceLabel=pace=>pace.endsWith('d') ? t('{n} дн. на ход',{n:parseInt(pace)}) :
   pace.endsWith('+0') ? t('{n} мин',{n:parseInt(pace)}) : pace;
 
-export function arenaHome(host,data,{current,showMatch,resume,home,opponent,score,section}) {
+export function arenaHome(host,data,{current,showMatch,resume,home,opponent,score,section,invite}) {
   const labels=pools();
   const key='chess.'+S.me.id;
   let pace=prefs.get(key+'.pace','10+0');
@@ -46,7 +47,7 @@ export function arenaHome(host,data,{current,showMatch,resume,home,opponent,scor
   const panel=h('div',{class:'arena-section'});
   const controls=h('div',{class:'arena-home'},nav,panel);
   const input=h('input',{class:'room-code',placeholder:t('Код комнаты'),'aria-label':t('Код комнаты'),
-    maxlength:10,autocomplete:'off',onkeydown:e=>{ if(e.key==='Enter') start('join'); }});
+    value:invite||'',maxlength:10,autocomplete:'off',onkeydown:e=>{ if(e.key==='Enter') start('join'); }});
   let pending=false, revision=0;
   async function start(mode,selection={}) {
     if(pending || !current()) return false;
@@ -88,9 +89,14 @@ export function arenaHome(host,data,{current,showMatch,resume,home,opponent,scor
     const rated=h('input',{type:'checkbox',checked:prefs.get(key+'.rated','1')==='1',
       onchange:()=>{ prefs.set(key+'.rated',rated.checked?'1':'0'); update(); }});
     const info=sub('');
+    const disclosure=h('div',{class:'adam-info'},h('b',{text:'Адам Протект'}),
+      sub(t('В рейтинговой игре отмечаются смена вкладки и выход из полного экрана. Один выход не доказывает нарушение.')));
     function update() {
       selected.replaceChildren(badge(group()),h('b',{text:labels[group()]}),h('span',{text:paceLabel(pace)}));
       for(const b of choices.querySelectorAll('button')) b.setAttribute('aria-pressed',String(b.dataset.pace===pace));
+      const live=rated.checked && group()!=='daily';
+      disclosure.hidden=!live || data.adam==='off';
+      info.hidden=live || (rated.checked && data.adam==='off');
       info.textContent=rated.checked && group()!=='daily'?t('Для честной игры сравниваем ходы с движком и историей. На твоём ходу отмечаем скрытие вкладки и потерю фокуса.')
         : group()==='daily'?t('Срок обновляется на каждом ходу. До пяти партий. В рейтинге сравниваем ходы с движком и историей.'):t('Результат не повлияет на Elo.');
     }
@@ -106,19 +112,24 @@ export function arenaHome(host,data,{current,showMatch,resume,home,opponent,scor
       h('h2',{text:data.current?t('Продолжить партию'):t('Новая партия')})),
       h('div',{class:'hero-men','aria-hidden':'true'},piece('k'),piece('N')));
     online.append(hero);
+
     const side=h('div',{class:'arena-side'});
     if(data.current) {
       online.append(button(t('Продолжить партию'),()=>resume(data.current.id),'arena-cta'));
     } else {
       if(data.until) online.append(h('div',{class:'notice',text:t('Сетевые партии недоступны до {date}',{date:new Date(data.until).toLocaleString()})}));
       else online.append(timer,h('label',{class:'pace-rated'},rated,t('Рейтинговая партия')),
-        button(t('Найти соперника'),()=>start('quick',{rated:rated.checked}),'arena-cta'),info);
+        button(t('Найти соперника'),()=>start('quick',{rated:rated.checked}),'arena-cta'),info,disclosure);
       const training=(id,text,coach)=>h('button',{class:'arena-partner',onclick:()=>trainingSetup(start,coach)},
         portrait(id),h('b',{text}),icon('fwd'));
       side.append(title(t('Тренировка')),training('pip',t('Сыграть с ботом'),false),training('takt',t('Сыграть с тренером'),true));
+      if(invite && !data.until) online.prepend(h('div',{class:'adam-info'},h('b',{text:t('Приглашение в партию')+' · '+invite}),
+        button(t('Войти в комнату'),()=>start('join'),'arena-cta')));
       if(!data.until) side.append(title(t('С другом')),button(t('Создать комнату'),()=>start('room')),
         h('div',{class:'row'},input,button(t('Войти'),()=>start('join'))),sub(t('В комнате играют без рейтинга.')));
     }
+    const region=regionOption(data);
+    if(region) side.append(region);
     if(data.daily.length) side.prepend(title(t('Ежедневно')),list(data.daily,true));
     if(!side.childElementCount) side.append(title(t('Последние партии')),data.recent.length?list(data.recent.slice(0,3)):sub(t('Здесь появятся завершённые партии.')));
     const intro=h('div',{class:'arena-intro'});

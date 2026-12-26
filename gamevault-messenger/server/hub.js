@@ -1,3 +1,4 @@
+import { locked } from './control.js';
 import { WebSocketServer } from 'ws';
 import { nowIso } from './util.js';
 import { memberIds, sharedAudience } from './chat.js';
@@ -105,9 +106,11 @@ export function createHub({ db, cfg, sessions }) {
         } catch { /* некорректный Origin */ }
         if (!allowed) return reject(403, 'Forbidden');
 
+        if(await locked(db)) return reject(503,'Unavailable');
         const user = await sessions.userFromToken(parseCookies(req.headers.cookie)[cfg.session.cookieName]);
         if (!user) return reject(401, 'Unauthorized');
 
+        if(await locked(db)) return reject(503,'Unavailable');
         wss.handleUpgrade(req, socket, head, (ws) => onConnect(ws, user));
       } catch (e) {
         console.error('[ws] ошибка подключения:', e.message);
@@ -146,6 +149,7 @@ export function createHub({ db, cfg, sessions }) {
       let msg;
       try { msg = JSON.parse(raw.toString()); } catch { return; }
       if (!msg || typeof msg.t !== 'string') return;
+      if (ws.readyState!==1) return;
       if (msg.t === 'ping') return send(ws, { t: 'pong' });
       const h = handlers.get(msg.t);
       if (!h) return;
@@ -227,5 +231,5 @@ export function createHub({ db, cfg, sessions }) {
   const onCloseHook = (fn) => closeHooks.push(fn);
   const setSigGate = (fn) => { sigGate = fn; };
 
-  return { onCloseHook, onConnectHook, onOfflineHook, setSigGate, attach, emit, isOnline, presenceChanged, disconnectUser, disconnectSession, markDelivered, deliverBacklog, onClient, send, close, byUser, setLogger, wsCount };
+  return { suspend:()=>disconnectWhere(()=>true,4012), onCloseHook, onConnectHook, onOfflineHook, setSigGate, attach, emit, isOnline, presenceChanged, disconnectUser, disconnectSession, markDelivered, deliverBacklog, onClient, send, close, byUser, setLogger, wsCount };
 }

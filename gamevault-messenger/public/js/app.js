@@ -21,6 +21,7 @@ import { sfx } from './sounds.js';
 import { renderLegal } from './legal.js';
 import { openSupport } from './social.js';
 
+let invite=location.hash.match(/^#\/chess\/([a-f0-9]{10})$/i)?.[1];
 const root = document.getElementById('app');
 let main = null;
 let calls = null;
@@ -98,6 +99,12 @@ async function startSession(user, { fresh = false } = {}) {
   calls = createCalls();
   loadCounters();
   mountMain();
+  if(invite){
+    const room=invite;
+    invite=null;
+    history.replaceState(null,'','/');
+    import('./games.js').then(({openGames})=>openGames('chess',room));
+  }
   connectWs();
   resyncPush(); setTimeout(askPush, 4000);
   navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.t === 'push-resync') resyncPush(); });
@@ -182,6 +189,7 @@ function connectWs() {
   };
   ws.onmessage = (e) => { let ev; try { ev = JSON.parse(e.data); } catch { return; } handleEvent(ev).catch((er) => console.error('[ws]', er)); };
   ws.onclose = (e) => {
+    if(e.code===4012) return location.replace('/');
     S.wsUp = false;
     if (!S.me) return;
     if (e.code === 4001 || e.code === 1008) { // сеанс завершён на сервере

@@ -77,6 +77,13 @@ const fs = require('node:fs');
     await page.waitForSelector('.arc-options');
     let match=(await b.post('/games/start',{mode:'quick',rated:true,pace:'3+2'})).data;
     await page.waitForSelector('.chess-board');
+    await page.click('.adam-expand');
+    await page.waitForSelector('.arena-full');
+    const exited=page.waitForResponse(r=>r.url().endsWith('/attention') && r.request().postDataJSON().kind==='fullscreen');
+    await page.click('.adam-expand');
+    assert.ok((await exited).ok());
+    const exit=await server.db.get('SELECT fullscreen_exit FROM chess_attention WHERE game_id=?',[match.id]);
+    assert.equal(exit.fullscreen_exit,1);
     const attention=page.waitForResponse(r=>r.url().endsWith('/attention'));
     await page.evaluate(()=>{
       Object.defineProperty(document,'hidden',{configurable:true,value:true});

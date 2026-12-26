@@ -48,7 +48,7 @@ async function review(path, pane, refresh) {
         hint(t('Смена окна сама по себе не доказывает нарушение.')),
         hint(t('Другое приложение определить нельзя.')),
         h('div',null,activity.events.map(e=>h('div',{text:(Math.floor(e.ply/2)+1)+(e.ply%2?'… ':'. ')+
-          (e.kind==='hidden'?t('Вкладка скрыта'):t('Окно потеряло фокус'))+' · '+
+          (e.fullscreen?'Выход из полного экрана · ':'')+(e.kind==='fullscreen'?'Адам Протект':e.kind==='hidden'?t('Вкладка скрыта'):t('Окно потеряло фокус'))+' · '+
           (e.ms===null?t('Возврат не зафиксирован'):(e.ms/1000).toFixed(1)+' '+t('с'))})))) : null,
       hint(t('Белые')+' · @'+item.white_name),hint(t('Чёрные')+' · @'+item.black_name),
       item.note ? h('div',{text:'@'+item.reviewer+' · '+item.note}) : null, decisions));

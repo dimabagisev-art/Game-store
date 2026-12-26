@@ -189,7 +189,13 @@ for(const kind of ['sqlite','pg']) test('fair-play worker and moderation ['+kind
     assert.ok(report.priority>=60);
     assert.equal((await a.get('/games')).data.until,null);
     assert.equal((await b.post('/games/'+g.id+'/report',{reason:'assistance'})).status,200);
-    await a.post('/games/'+g.id+'/resign',{version:g.version});
+    const paused=(await a.get('/games/'+g.id)).data;
+    assert.ok(paused.pause.signals.includes('personal'));
+    assert.deepEqual(paused.legal,[]);
+    assert.deepEqual((await b.get('/games/'+g.id)).data.pause.signals,[]);
+    assert.equal((await a.post('/games/'+g.id+'/resign',{version:paused.version})).status,409);
+    await db.run("UPDATE chess_games SET hold_until='2000-01-01' WHERE id=?",[g.id]);
+    assert.equal((await a.post('/games/'+g.id+'/resign',{version:paused.version})).status,200);
     await worker.take();
     const final=(await admin.get('/admin/games/'+item.id)).data;
     assert.equal(final.fair.finished,true);

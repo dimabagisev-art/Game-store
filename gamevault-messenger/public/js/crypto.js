@@ -57,6 +57,9 @@ const importPriv = (jwk) => subtle.importKey('jwk', jwk, { name: 'ECDH', namedCu
 
 /** Готовая к работе запись ключа: приватный ключ импортирован как неизвлекаемый CryptoKey. */
 export async function openIdentity(rec) {
+  if(!rec?.privJwk?.d || rec.pubJwk?.d || rec.privJwk.x!==rec.pubJwk?.x ||
+      rec.privJwk.y!==rec.pubJwk?.y || await keyIdOf(rec.pubJwk)!==rec.keyId)
+    throw new Error('Invalid key record');
   return { keyId: rec.keyId, pubJwk: rec.pubJwk, priv: await importPriv(rec.privJwk) };
 }
 
@@ -91,6 +94,7 @@ async function deriveKey(dh1, dh2, salt, rk, sk) {
  * me = { keyId, priv } (из openIdentity); recipient = { keyId, pubJwk }; ctx = { convId, mid, kind, rev, senderId, recipientId }.
  */
 export async function sealFor(me, recipient, payload, ctx) {
+  if(await keyIdOf(recipient.pubJwk)!==recipient.keyId) throw new Error('recipient key mismatch');
   const eph = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
   const rpub = await importPub(recipient.pubJwk);
   const dh1 = await subtle.deriveBits({ name: 'ECDH', public: rpub }, eph.privateKey, 256);
@@ -112,6 +116,8 @@ export async function openEnvelope(me, env, senderPubJwk, ctx) {
   if (!env || env.v !== 1) throw new Error('unsupported envelope');
   if (env.rk !== me.keyId) throw new Error('envelope is for another key');
   if ((await keyIdOf(senderPubJwk)) !== env.sk) throw new Error('sender key mismatch');
+  if(unb64u(env.i).length!==12 || unb64u(env.s).length!==32 || unb64u(env.e).length!==65)
+    throw new Error('Invalid envelope parameters');
   const eph = await subtle.importKey('raw', unb64u(env.e), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
   const spub = await importPub(senderPubJwk);
   const dh1 = await subtle.deriveBits({ name: 'ECDH', public: eph }, me.priv, 256);
@@ -177,8 +183,9 @@ export async function exportBackup(records, pass, { iter = PBKDF2_ITER } = {}) {
 export async function importBackup(text, pass) {
   let b;
   try { b = JSON.parse(text); } catch { throw new Error('Файл копии повреждён.'); }
-  if (!b || b.v !== 1 || typeof b.ct !== 'string' || !(b.iter >= 100_000 && b.iter <= 5_000_000)) throw new Error('Неподдерживаемый формат копии.');
+  if (!b || b.v !== 1 || b.kdf!=='PBKDF2-SHA256' || !Number.isInteger(b.iter) || typeof b.ct !== 'string' || !(b.iter >= 100_000 && b.iter <= 5_000_000)) throw new Error('Неподдерживаемый формат копии.');
   try {
+    if(unb64u(b.salt).length!==16 || unb64u(b.iv).length!==12) throw new Error('bad');
     const key = await passKey(pass, unb64u(b.salt), b.iter);
     const pt = await subtle.decrypt({ name: 'AES-GCM', iv: unb64u(b.iv), additionalData: enc.encode('gvm-backup-v1') }, key, unb64u(b.ct));
     const recs = JSON.parse(dec.decode(pt));

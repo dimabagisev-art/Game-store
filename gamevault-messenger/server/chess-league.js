@@ -88,33 +88,42 @@ export async function ratePuzzle(tx,uid,difficulty,correct) {
 
 // A browser cannot identify another app. Accept only one bounded signal per turn.
 // Use server receipt times, never user-provided durations or application names.
+import { state as controls } from './control.js';
 export async function attention(db,uid,id,payload) {
   const {kind,ply}=payload;
-  if (!['blur','hidden','back'].includes(kind) || !Number.isInteger(ply) ||
+  if (!['blur','hidden','back','fullscreen'].includes(kind) || !Number.isInteger(ply) ||
     Object.keys(payload).some(k=>k!=='kind' && k!=='ply')) throw bad('Неверные данные события.');
   return db.tx(async tx=>{
-    const g=await tx.get('SELECT white_id,black_id,state,rated,moves,pace,deadline FROM chess_games WHERE id=?',[id]);
+    if((await controls(tx)).policy==='off') return {ok:false};
+    const g=await tx.get('SELECT white_id,black_id,state,rated,moves,pace,deadline,hold_until FROM chess_games WHERE id=?',[id]);
     if(!g || ![g.white_id,g.black_id].includes(uid)) throw new HttpError(404,'Партия не найдена.');
     if(!g.rated || g.state!=='active' || g.deadline<=nowIso() || control(g.pace).pool==='daily') return {ok:false};
     const moves=JSON.parse(g.moves);
-    if (moves.length!==ply || (ply%2===0?g.white_id:g.black_id)!==uid) return {ok:false};
+    if(moves.length!==ply || g.hold_until>nowIso()) return {ok:false};
+    if(kind==='fullscreen') {
+      await tx.run(`INSERT INTO chess_attention(game_id,player_id,ply,kind,left_at,fullscreen_exit) VALUES(?,?,?,'fullscreen',?,1)
+        ON CONFLICT(game_id,player_id,ply) DO UPDATE SET fullscreen_exit=1`,[id,uid,ply,nowIso()]);
+      return {ok:true};
+    }
+    if ( (ply%2===0?g.white_id:g.black_id)!==uid) return {ok:false};
     if(kind==='back') {
       await tx.run(`UPDATE chess_attention SET returned_at=? WHERE game_id=? AND player_id=? AND ply=?
-        AND returned_at IS NULL`,[nowIso(),id,uid,ply]);
+        AND returned_at IS NULL AND kind<>'fullscreen'`,[nowIso(),id,uid,ply]);
     } else {
       await tx.run(`INSERT INTO chess_attention(game_id,player_id,ply,kind,left_at) VALUES(?,?,?,?,?)
-        ON CONFLICT(game_id,player_id,ply) DO UPDATE SET kind=excluded.kind
-        WHERE excluded.kind='hidden' AND chess_attention.kind='blur' AND chess_attention.returned_at IS NULL`,
+        ON CONFLICT(game_id,player_id,ply) DO UPDATE SET kind=excluded.kind,
+          left_at=CASE WHEN chess_attention.kind='fullscreen' THEN excluded.left_at ELSE chess_attention.left_at END
+        WHERE chess_attention.kind='fullscreen' OR (excluded.kind='hidden' AND chess_attention.kind='blur' AND chess_attention.returned_at IS NULL)`,
         [id,uid,ply,kind,nowIso()]);
     }
     return {ok:true};
   });
 }
 export async function focusReport(tx,id,uid,white,plies) {
-  const rows=await tx.all(`SELECT ply,kind,left_at,returned_at FROM chess_attention
+  const rows=await tx.all(`SELECT ply,kind,left_at,returned_at,fullscreen_exit FROM chess_attention
     WHERE game_id=? AND player_id=? ORDER BY ply`,[id,uid]);
   const turns=white ? Math.ceil(plies/2) : Math.floor(plies/2);
-  const events=rows.map(r=>({ply:r.ply,kind:r.kind,
+  const events=rows.map(r=>({ply:r.ply,kind:r.kind,...(r.fullscreen_exit?{fullscreen:true}:{}),
     ms:r.returned_at ? Math.max(0,Date.parse(r.returned_at)-Date.parse(r.left_at)):null}));
   const hidden=events.filter(e=>e.kind==='hidden' && e.ply<plies).length;
   return {turns,hidden,events,share:turns ? Math.round(hidden*100/turns) : null};

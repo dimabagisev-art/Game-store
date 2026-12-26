@@ -40,7 +40,7 @@ export async function deleteAccount(db, userId) {
     const name = `deleted_${userId}`;
     await t.run(
       `UPDATE users SET email = NULL, username = ?, username_lc = ?, display_name = 'Удалённый аккаунт', password_hash = NULL,
-              bio = '', status_text = '', avatar = NULL, avatar_type = NULL, avatar_version = 0, status = 'deleted',
+              chess_region = NULL, bio = '', status_text = '', avatar = NULL, avatar_type = NULL, avatar_version = 0, status = 'deleted',
               role = 'user', deleted_at = ? WHERE id = ?`,
       [name, name, nowIso(), userId]
     );

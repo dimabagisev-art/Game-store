@@ -113,3 +113,21 @@ test('хранилище ключей: приватный ключ хранит�
   await ks.wipe();
   assert.equal(await ks.current(), null);
 });
+
+test('device key binding, legacy reads and validation before restore',async()=>{
+  const be=memoryBackend(), ks=createKeystore(be,7);
+  const current=await ks.create();
+  const [rec]=await ks.exportRecords();
+  await assert.rejects(ks.importRecords([{...rec,keyId:'wrong'}]));
+  assert.equal((await ks.current()).keyId,current.keyId);
+  const row=await be.get('keys','7:'+current.keyId);
+  assert.equal(row.wrapped.v,2);
+  await be.put('keys','7:other',row);
+  await assert.rejects(createKeystore(be,7).get('other'));
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},await be.get('device','7'),
+    new TextEncoder().encode(JSON.stringify(rec.privJwk)));
+  await be.put('keys','7:'+current.keyId,{...row,wrapped:{iv:b64u(iv),ct:b64u(ct)}});
+  assert.equal((await createKeystore(be,7).current()).keyId,current.keyId);
+  await assert.rejects(sealFor(current,{...rec,keyId:'wrong'},{},ctx()));
+});

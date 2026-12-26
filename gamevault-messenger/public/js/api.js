@@ -29,6 +29,7 @@ export async function api(method, path, body) {
     throw new ApiError(0, { error: 'Нет соединения с сервером.', code: 'offline' });
   }
   const data = await parse(r);
+  if(r.status===503 && data?.code==='site_closed') location.replace('/');
   if (!r.ok) throw new ApiError(r.status, data);
   return data;
 }

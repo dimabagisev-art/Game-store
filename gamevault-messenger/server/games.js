@@ -1,3 +1,5 @@
+import { state as controls } from './control.js';
+import { permitsReports } from './adam.js';
 import { Chess } from 'chess.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { HttpError, bad, nowIso } from './util.js';
@@ -12,7 +14,7 @@ import { isBlockedEither } from './users.js';
 const iso = ms => new Date(ms).toISOString();
 const conflict = () => new HttpError(409, 'Позиция изменилась. Обновите партию.');
 const missing = () => new HttpError(404, 'Партия не найдена.');
-const lookup = `SELECT g.*, w.username AS white_name, b.username AS black_name FROM chess_games g
+const lookup = `SELECT g.*, w.username AS white_name, b.username AS black_name,w.chess_region AS wr,b.chess_region AS br FROM chess_games g
   JOIN users w ON w.id = g.white_id LEFT JOIN users b ON b.id = g.black_id`;
 const seats = g => [g.white_id, g.black_id].filter(Boolean);
 const side = (g, uid) => uid === g.white_id ? (g.human_side || 'w') : uid === g.black_id ? 'b' : null;
@@ -34,10 +36,12 @@ function summary(g, uid) {
 export function position(g, uid) {
   const moves = JSON.parse(g.moves);
   const chess = new Chess(g.fen);
-  const legal = g.state === 'active' && chess.turn() === side(g, uid)
+  const hold=g.hold_until>nowIso()?JSON.parse(g.hold_reason):null;
+  const legal = !hold && g.state === 'active' && chess.turn() === side(g, uid)
     ? chess.moves({ verbose: true }).map(m => m.lan) : [];
   const echo = g.echo && JSON.parse(g.echo);
-  return { ...summary(g, uid), echo, alternative: echo && moves.length >= echo.ply + 2
+  return { ...summary(g, uid), region:uid===g.white_id?g.br:g.wr,
+    pause:hold?{until:g.hold_until,signals:uid===hold.player?hold.signals:[]}:null, echo, alternative: echo && moves.length >= echo.ply + 2
     ? pairSummary(moves.slice(echo.ply, echo.ply + 2)) : null, room: g.room, fen: g.fen, check: chess.isCheck(), legal,
     replay: g.state === 'finished' ? moves.map(({at,...move})=>move) : undefined,
     moves: moves.map(m => m.san), last: moves.at(-1)?.lan, deadline: g.deadline,
@@ -123,7 +127,8 @@ export async function lobby(ctx, uid) {
   const recent = await db.all(lookup + ` WHERE (g.white_id=? OR g.black_id=?) AND g.state='finished'
     AND g.result <> '*' ORDER BY g.updated_at DESC LIMIT 20`, [uid, uid]);
   const receipts=await checkStatuses(db,uid,recent.filter(r=>r.rated && r.black_id).map(r=>r.id));
-  return { current:g && position(g,uid), ratings:await standings(db,uid), pools,
+  const {chess_region}=await db.get('SELECT chess_region FROM users WHERE id=?',[uid]);
+  return { region:chess_region, adam:(await controls(db)).policy, current:g && position(g,uid), ratings:await standings(db,uid), pools,
     daily:daily.map(d=>({...summary(d,uid),mine:turn(d)===side(d,uid),deadline:d.deadline})), recent:recent.map(r=>({...summary(r,uid),fairStatus:receipts.get(r.id)})), until: await restriction(db, uid) };
 }
 export async function readGame(ctx, uid, id) {
@@ -175,7 +180,7 @@ export async function startGame(ctx, user, { mode, code, bot = 'pip', coach = nu
           const daily=control(g.pace).pool==='daily';
           if (daily && mode==='join') await checkDaily();
           if (await restriction(tx,g.white_id)) throw conflict();
-          Object.assign(g, { black_id: uid, black_name: user.username, state: 'active', room: null,
+          Object.assign(g, { black_id: uid, black_name: user.username, br:(await tx.get('SELECT chess_region FROM users WHERE id=?',[uid])).chess_region, state: 'active', room: null,
             updated_at: nowIso(), deadline: iso(Date.now() + g.white_ms) });
           await save(tx, g);
           if (daily) await tx.run('DELETE FROM chess_seats WHERE game_id=?',[g.id]);
@@ -227,6 +232,7 @@ function play(g, chess, moves, move, ms) {
 
 // Only verified participants can submit a report. One case per game and player, even if sources overlap.
 async function flag(tx, g, player, signal, report = null) {
+  if(!report && !permitsReports(await controls(tx))) return;
   if(!g.rated || report) await trackCase(tx,g);
   await tx.run(`INSERT INTO chess_cases (game_id, player_id, signal, report, created_at) VALUES (?,?,?,?,?)
     ON CONFLICT(game_id, player_id) DO UPDATE SET
@@ -264,6 +270,7 @@ export async function gameAction(ctx, uid, id, action, body) {
   const game = await db.tx(async tx => {
     const g = await get(tx, id);
     if (!g || !side(g, uid)) throw missing();
+    if(g.hold_until>nowIso()) throw new HttpError(409,'Адам Протект: партия на паузе.');
     if (g.state === 'finished' || g.version !== body.version) throw conflict();
     const moves = JSON.parse(g.moves);
     if (due(g)) timeout(g);

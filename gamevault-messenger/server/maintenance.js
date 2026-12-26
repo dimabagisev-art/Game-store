@@ -17,6 +17,7 @@ import { notifyDueNews } from './routes/news.js';
 import { IP_REMOVED } from './audit.js';
 import { expireGames } from './games.js';
 
+import { locked } from './control.js';
 export function createMaintenance(ctx) {
   const { db, hub, sanctions, spam, cfg, audit } = ctx;
   let timer = null;
@@ -26,7 +27,7 @@ export function createMaintenance(ctx) {
   let running = false;
 
   const safe = async (name, fn) => {
-    try { return await fn(); } catch (e) { console.error(`[maintenance] ${name}:`, e.message); return 0; }
+    try { if(ctx.suspended) return 0; return await fn(); } catch (e) { console.error(`[maintenance] ${name}:`, e.message); return 0; }
   };
 
   async function releaseScheduled() {
@@ -162,6 +163,8 @@ export function createMaintenance(ctx) {
     if (running) return;
     running = true;
     try {
+      ctx.suspended=await locked(db);
+      if(ctx.suspended) return;
       await safe('news', () => notifyDueNews(ctx));
       await safe('scheduled', releaseScheduled);
       await safe('reminders', fireReminders);

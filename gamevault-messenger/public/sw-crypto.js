@@ -42,7 +42,9 @@
     const deviceKey = await backend.get('device', rid);
     const rec = await backend.get('keys', `${rid}:${env.rk}`);
     if (!deviceKey || !rec || !rec.wrapped) return null;
-    const privJwk = JSON.parse(dec.decode(await subtle.decrypt({ name: 'AES-GCM', iv: unb64u(rec.wrapped.iv) }, deviceKey, unb64u(rec.wrapped.ct))));
+    if(rec.wrapped.v!==undefined && rec.wrapped.v!==2) return null;
+    const binding=rec.wrapped.v===2?{additionalData:enc.encode(JSON.stringify(['gvm-device-v2',rid,env.rk]))}:{};
+    const privJwk = JSON.parse(dec.decode(await subtle.decrypt({ name: 'AES-GCM', iv: unb64u(rec.wrapped.iv), ...binding }, deviceKey, unb64u(rec.wrapped.ct))));
     const priv = await subtle.importKey('jwk', privJwk, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
     // 2) ключ отправителя: только если собеседник уже закреплён у вас (TOFU) именно с этим ключом — иначе текст не показываем
     const pin = await backend.get('peers', `${rid}:${p.senderId}`);

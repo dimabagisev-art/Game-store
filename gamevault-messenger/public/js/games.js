@@ -1,3 +1,4 @@
+import { fullscreenButton, pauseInfo, regionLabel } from './adam.js';
 import { h, icon, toast, modal, confirmBox } from './ui.js';
 import { t } from './i18n.js';
 import { on, S } from './state.js';
@@ -99,7 +100,7 @@ function impulse(host, back) {
   return () => timers.forEach(clearTimeout);
 }
 
-export function openGames(entry) {
+export function openGames(entry,invite) {
   if (document.querySelector('.games-window')) return;
   let stop = () => {}, generation = 0;
   const host = h('div', { class:'arc-host' });
@@ -164,7 +165,8 @@ export function openGames(entry) {
   function options(data,section='play') {
     arena(true);
     const current=screen();
-    arenaHome(host,data,{current,showMatch,resume,home,opponent,score,section});
+    arenaHome(host,data,{current,showMatch,resume,home,opponent,score,section,invite});
+    invite=null;
     const refresh=on('chess',e=>{
       if(current() && (data.current?.id===e.detail.id || data.daily.some(g=>g.id===e.detail.id)) &&
         host.querySelector('[data-page="play"][aria-pressed="true"]')) home();
@@ -178,6 +180,9 @@ export function openGames(entry) {
     const clocks = {}, note = hint(''), timeLeft = hint('');
     const alive = () => game.state !== 'finished' && current();
     const path = '/games/' + game.id;
+    const full=fullscreenButton(()=>game,win.el);
+    const pauseClock=h('span');
+    win.el.querySelector('.modal-h').insertBefore(full.btn,win.el.querySelector('.modal-h button'));
     const watch=attentionWatcher(()=>game);
     let botWake;
     function wake() {
@@ -202,7 +207,7 @@ export function openGames(entry) {
     function accept(g) {
       note.textContent = '';
       offset = g.now - Date.now();
-      const changed = g.version !== game.version;
+      const changed = g.version !== game.version || !!game.pause!==!!g.pause;
       if(changed) announce(game,g);
       game = g;
       wake();
@@ -211,7 +216,7 @@ export function openGames(entry) {
       tick();
     }
     async function act(action, move) {
-      if (busy || !alive()) return;
+      if (busy || !alive() || game.pause) return;
       busy = true;
       try {
         const g = await A.post(path + '/' + action, { move, version: game.version });
@@ -245,7 +250,13 @@ export function openGames(entry) {
     let expiredCheck = 0;
     function tick() {
       if (!alive()) return;
-      const remaining = Date.parse(game.deadline) - Date.now() - offset;
+      const now=Date.now()+offset;
+      const delay=game.pause?Math.max(0,Date.parse(game.pause.until)-now):0;
+      if(game.pause){
+        pauseClock.textContent=format(delay);
+        if(!delay && Date.now()>expiredCheck){expiredCheck=Date.now()+1500;sync();}
+      }
+      const remaining = Date.parse(game.deadline) - now - delay;
       timeLeft.textContent = format(remaining);
       const c = game.fen.split(' ')[1];
       if (clocks[c]) { clocks[c].textContent = format(remaining); clocks[c].classList.toggle('urgent', remaining <= 30000); }
@@ -257,6 +268,13 @@ export function openGames(entry) {
         host.replaceChildren(h('div',{class:'arc-options stack'}, h('div',{class:'chess-badge'},piece('N')),
           h('h2',{text:room ? t('Комната для друга') : t('Ищем соперника…')}),
           room ? [hint(t('Отправь этот код другу')),h('strong',{class:'share-code',text:room}),
+            button(t('Пригласить по ссылке'),async()=>{
+              const url=location.origin+'/#/chess/'+room;
+              try {
+                if(navigator.share) await navigator.share({title:'Checkmate Arena',url});
+                else {await navigator.clipboard.writeText(url);toast(t('Скопировано'));}
+              } catch(e){if(e.name!=='AbortError') toast(url);}
+            },''),
             button(t('Копировать код'), async()=>{
               try { await navigator.clipboard.writeText(room); toast(t('Скопировано')); }
               catch { toast(t('Выдели код и скопируй его вручную.')); }
@@ -265,9 +283,9 @@ export function openGames(entry) {
         return;
       }
       const done = game.state === 'finished', myTurn = game.legal.length > 0;
-      const label = done ? score(game) : game.botDue ? t('{name} обдумывает ход…',{name:opponent(game)}) : myTurn ? t('Твой ход') : t('Ход соперника');
+      const label = game.pause ? t('Проверка партии') : done ? score(game) : game.botDue ? t('{name} обдумывает ход…',{name:opponent(game)}) : myTurn ? t('Твой ход') : t('Ход соперника');
       const player = color => {
-        const name = color === game.color ? t('Вы') : opponent(game);
+        const name = color === game.color ? t('Вы') : opponent(game)+(game.region?' · '+regionLabel(game.region):'');
         clocks[color] = h('b',{class:'arc-clock',text:format(game.clocks[color])});
         return h('div',{class:'chess-player'},game.bot && color!==game.color ? portrait(game.bot) : piece(color==='w'?'K':'k'),h('span',{text:name}),done ? null : clocks[color]);
       };
@@ -278,19 +296,20 @@ export function openGames(entry) {
         h('div',{class:'match-head',role:'status'}, h('h2',{text:label}),h('b',{text:status})),
         h('div',{class:'row sp'},hint(paceLabel(game.pace)+(game.rated?' · Elo':'')+
           (game.rating?' '+game.rating.before+' → '+(game.rating.before+game.rating.change)+(game.rating.provisional?'?':'')+' ('+delta(game.rating.change)+')':'')),soundSwitch()),
+        game.pause?pauseInfo(game,pauseClock):null,
         game.botDue?h('div',{class:'thinking'},h('i'),h('i'),h('i')):null,
         history?.controls,
         done?checkBadge(game):null,
         history && game.result!=='*' ? analysisButton(game):null,
         game.coach && !game.botDue && (!done || game.alternative) ? coaching(game,act) : null,
         h('div',{class:'move-strip'}, game.moves.map((m,i)=>h('span',{text:i%2 ? m : (i/2+1)+'. '+m}))),
-        !done ? hint(t('При выходе время продолжает идти.')) : null, note,
+        !done && !game.pause ? hint(t('При выходе время продолжает идти.')) : null, note,
         !done && game.drawBy===S.me.id?hint(t('Ничья предложена')):null,
         h('div',{class:'match-actions'},button(t('Шахматы'),()=>home(),done ? '' : 'sec'),
           button(t('К играм'),hall),
-          !done && game.black && game.moves.length>=2 && game.drawBy!==S.me.id && (game.drawBy || myTurn)
+          !done && !game.pause && game.black && game.moves.length>=2 && game.drawBy!==S.me.id && (game.drawBy || myTurn)
             ? button(game.drawBy?t('Принять ничью'):t('Предложить ничью'),()=>act('draw')) : null,
-          !done ? button(t('Сдаться'), async()=>{
+          !done && !game.pause ? button(t('Сдаться'), async()=>{
             if (await confirmBox(t('Сдаться?'),t('Партия закончится поражением.'),{ok:t('Сдаться'),danger:true})) act('resign');
           }) : null, game.black ? button(t('Пожаловаться'), report) : null));
       host.replaceChildren(h('div',{class:'match-grid'},h('div',{class:'board-wrap'},
@@ -308,7 +327,7 @@ export function openGames(entry) {
       timer = setInterval(tick,300);
       polling = setInterval(visible, 6000);
     }
-    stop = () => { watch.stop(); clearTimeout(botWake); clearInterval(timer); clearInterval(polling); unsubscribe(); document.removeEventListener('visibilitychange',visible); };
+    stop = () => { full.stop(); watch.stop(); clearTimeout(botWake); clearInterval(timer); clearInterval(polling); unsubscribe(); document.removeEventListener('visibilitychange',visible); };
     if (alive()) sync();
   }
   if(entry==='chess') home(); else hall();

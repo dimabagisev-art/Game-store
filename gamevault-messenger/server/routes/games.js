@@ -15,6 +15,12 @@ export function gameRoutes(ctx) {
   const r = Router();
   r.use(requireAuth);
   r.get('/', ah(async (req, res) => res.json(await lobby(ctx, req.user.id))));
+  r.post('/region',perMinute(8),ah(async(req,res)=>{
+    const value=req.body?.region;
+    if(value!==null && (typeof value!=='string'||!/^[A-Z]{2}$/.test(value))) throw bad('Проверьте регион.');
+    await ctx.db.run('UPDATE users SET chess_region=? WHERE id=?',[value,req.user.id]);
+    res.json({region:value});
+  }));
   r.post('/start', perMinute(15), ah(async (req, res) => res.json(await startGame(ctx, req.user, req.body || {}))));
   r.get('/school/sprint',perMinute(12),(req,res)=>res.json(sprint));
   r.get('/school', ah(async (req,res)=>res.json(await school(ctx.db,req.user.id))));

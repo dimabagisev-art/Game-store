@@ -3,6 +3,7 @@ import { t } from './i18n.js';
 import { fmtDt } from './labels.js';
 
 const labels=()=>({
+  fullscreen:'Несколько выходов из полного экрана при скачке точности',
   match:t('Высокая доля первых вариантов'),
   segment:t('Сильный отрезок из восьми решений'),
   run:t('Серия совпадений подряд'),
@@ -54,6 +55,8 @@ export function reportPanel(f,moves,jump) {
       h('b',{text:(Math.floor(m.ply/2)+1)+(m.ply%2?'… ':'. ')+san}),h('span',{text:why}),icon('fwd'));
   });
   return h('div',{class:'fair-panel'},
+    h('b',{text:'Адам Протект'}),
+    f.fullscreenExits?note(t('Повторные выходы из полного экрана')+' · '+f.fullscreenExits):null,
     h('div',{class:'fp-lead '+level(f.priority)},
       h('div',{class:'fp-pair'},h('b',{text:t('Приоритет проверки')}),priorityTag(f.priority)),
       f.priority!=null?h('progress',{value:f.priority,max:100}):null,

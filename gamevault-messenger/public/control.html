@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GameVault · Управление</title><link rel="stylesheet" href="/control/panel.css">
+<main>
+<small>GAMEVAULT &nbsp; / &nbsp; ВЛАДЕЛЕЦ</small><h1>Доступ к сайту</h1>
+<p id="status" role="status">Проверяем доступ…</p>
+<form hidden>
+<fieldset id="settings">
+<label>Состояние сайта<select id="mode"><option value="open">Открыт</option><option value="maintenance">Технические работы</option><option value="blackout">Закрыт бессрочно</option></select></label>
+<h2>Адам Протект</h2>
+<label>Права<select id="policy"><option value="off">Выключен</option><option value="observe">Только анализ</option><option value="report">Анализ и обращения</option><option value="freeze">Обращения и пауза на 45 секунд</option></select></label>
+<label>Чувствительность<select id="sensitivity"><option value="low">Низкая</option><option value="normal">Обычная</option><option value="high">Повышенная</option></select></label>
+<div id="warning" hidden><p>Сеансы связи прервутся. Новые запросы и фоновые задачи остановятся. Для открытия перейдите на /control. Сохраните этот ключ отдельно на случай смены IP или устройства.</p>
+<code id="secret"></code><label><input type="checkbox" id="saved"> Ключ сохранён, закрыть сайт</label></div>
+</fieldset>
+<label>Пароль владельца<input id="password" type="password" required autocomplete="current-password"></label>
+<label>Свежий код 2FA<input id="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"></label>
+<label id="backup" hidden>Резервный ключ при смене сети или устройства<input id="key" autocomplete="off" type="password"></label>
+<button>Применить</button><p role="alert" id="error"></p>
+</form><a href="/">Вернуться на сайт</a>
+</main><script type="module" src="/control/panel.js"></script></html>

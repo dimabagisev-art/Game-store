@@ -274,5 +274,6 @@ export function createCalls({ db, hub, cfg = {}, sanctions = null, events = null
   const statusOf = (userId) => { const c = live(userId); return c ? { state: c.state, cid: c.cid } : null; };
 
   const live_ = () => { let ringing = 0; let active = 0; for (const c of calls.values()) { if (c.state === 'ringing') ringing++; else active++; } return { ringing, active, total: calls.size }; };
-  return { endAllFor, isBusy, statusOf, entryShape, activeCount: () => calls.size, liveStats: live_, opt };
+  const suspend = () => Promise.allSettled([...calls.values()].map(c=>endAllFor(c.callerId,'maintenance')));
+  return { suspend, endAllFor, isBusy, statusOf, entryShape, activeCount: () => calls.size, liveStats: live_, opt };
 }

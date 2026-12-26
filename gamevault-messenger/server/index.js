@@ -18,8 +18,10 @@ await seedAdmin(db, cfg);
 
 const app = await createApp({ db, cfg });
 const { sessions, hub, maintenance } = app.locals;
-await sessions.cleanupExpired();
-const cleaner = setInterval(() => sessions.cleanupExpired(), 6 * 3600_000);
+import { locked } from './control.js';
+const clean = async () => { if(!await locked(db)) await sessions.cleanupExpired(); };
+await clean();
+const cleaner = setInterval(clean, 6 * 3600_000);
 cleaner.unref();
 app.locals.ctx.fair.start();
 maintenance.start(); // новости по расписанию, отложенные сообщения, напоминания, автоудаление
