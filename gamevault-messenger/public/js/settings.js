@@ -68,6 +68,7 @@ export function openSettings({ onLogout, onMeChanged }) {
   async function draw() {
     clear(body);
     const me = S.me;
+    if ((me.restrictions || []).some(r => (r.reason || '').startsWith('Карантин до проверки электронной почты') && (!r.expiresAt || Date.parse(r.expiresAt)>Date.now()))) body.append(h('div', { class: 'banner bad', text: '🔒 Аккаунт на карантине. Заморожен администрацией до проверки почты. Обратитесь в поддержку Neyvexa.' }));
     // ----- профиль -----
     const emoji = h('input', { value: me.statusEmoji || '', maxlength: 4, size: 3, 'aria-label': t('Эмодзи статуса'), placeholder: '🙂', style: 'width:4em;text-align:center' });
     const name = h('input', { value: me.displayName, maxlength: 40, name: 'displayName' }), bio = h('textarea', { rows: 2, maxlength: 300 }), status = h('input', { value: me.statusText, maxlength: 80 });
