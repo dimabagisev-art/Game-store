@@ -27,7 +27,7 @@ async function request(route,body){
     const msg=response.status===429?'Слишком много попыток. Повторите через пять минут.':
       response.status===409?'Состояние изменилось или истекли 10 минут. Обновите страницу и начните заново.':
       data.code==='code_used'?'Этот код уже использован. Дождитесь нового кода в приложении.':
-      data.code==='key_required'?'Проверьте ключ закрытия. Он нужен при изменении сети, браузера или способа входа.':
+      data.code==='key_required'?'Проверьте сохранённый ключ закрытия сайта.':
       response.status===403?'Проверьте пароль и код 2FA.':data.error||'Не удалось получить ответ сервера.';
     throw Object.assign(new Error(msg),{code:data.code,status:response.status});
   }
@@ -57,7 +57,7 @@ function home(){
   el('sensitivity').value=state.sensitivity;
 }
 function factors(){
-  const needKey=closed && (state.keyRequired||recovery);
+  const needKey=closed;
   show('backup',needKey);
   el('key').required=needKey;
   show('emergency',recovery);
@@ -67,14 +67,13 @@ function factors(){
   show('switch',closed);
   say('switch',recovery?'Использовать приложение 2FA':'Нет доступа к приложению 2FA?');
   say('reason',recovery?'Вместе с резервным кодом 2FA всегда нужен ключ закрытия.':
-    'Изменились сеть, браузер или устройство. Введите ключ, сохранённый при закрытии.');
+    'Введите ключ, сохранённый при закрытии. Устройство и сеть не имеют значения.');
 }
 function access(){
   const closing=!closed && mode!=='open';
   page('access',closed?'Открыть сайт':closing?labels[mode]:'Сохранить настройки',
     closed?(state.mode==='maintenance'?'Идут технические работы. ':'Сайт закрыт бессрочно. ')+
-      'Введите пароль владельца, который закрыл сайт, и новый код 2FA. '+(state.keyRequired?
-      'Понадобится сохранённый ключ закрытия.':'Браузер и сеть совпадают. Ключ закрытия не нужен.'):
+      'Введите пароль владельца, который закрыл сайт, и новый код 2FA. '+'Понадобится сохранённый ключ закрытия.':
     closing?'Шаг 2 из 2. Звонки прервутся, часы партий остановятся. Для открытия нажмите «Вход владельца» на главной странице.':
     el('policy').selectedOptions[0].text+' · '+el('sensitivity').selectedOptions[0].text);
   show('match',closing);
