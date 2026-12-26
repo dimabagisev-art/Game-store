@@ -190,6 +190,7 @@ async function openUser(id, onChange) {
           .map(([k, v]) => h('div', null, h('span', { class: 'hint', text: k + ': ' }), String(v)))));
     // действующие ограничения
     const actives = ['ban', 'mute', 'spam'].map((k) => r.active[k]).filter(Boolean);
+    if (actives.some(s => (s.reason || '').startsWith('Карантин до проверки электронной почты'))) body.append(h('div', { class: 'banner bad', text: '🔒 Аккаунт на карантине · Административные ограничения до проверки email' }));
     body.append(h('h3', { text: t('Действующие ограничения') }));
     if (!actives.length) body.append(h('div', { class: 'hint', text: t('Нет') }));
     for (const s of actives) body.append(h('div', { class: 'setrow' }, h('div', null, h('b', { text: sanctionKind(s.kind) }), ' ', h('span', { class: 'hint', text: s.expiresAt ? t('до {date}', { date: fmtDt(s.expiresAt) }) : t('бессрочно') }), h('div', { text: s.reason })),
