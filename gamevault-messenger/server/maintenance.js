@@ -41,7 +41,7 @@ export function createMaintenance(ctx) {
         await sanctions.notice(s.user_id, 'scheduled_failed', { id: s.id, conversationId: s.conversation_id, code });
       };
       try {
-        const user = await db.get(`SELECT id, status FROM users WHERE id = ?`, [s.user_id]);
+        const user = await db.get(`SELECT id,status,role,created_at FROM users WHERE id = ?`, [s.user_id]);
         const conv = await db.get('SELECT id, kind, perm_send FROM conversations WHERE id = ?', [s.conversation_id]);
         const member = conv && (await db.get('SELECT role FROM conversation_members WHERE conversation_id = ? AND user_id = ?', [conv.id, s.user_id]));
         if (!user || user.status !== 'active' || !conv || !member) { await fail('not_member'); continue; }
@@ -56,6 +56,8 @@ export function createMaintenance(ctx) {
         const stored = JSON.parse(s.envelopes);
         const envelopes = Object.fromEntries(Object.entries(stored).map(([k, t]) => [k, JSON.parse(t)]));
         const { prepared, senderKeyId } = await checkEnvelopes(db, { id: s.user_id }, envelopes, members);
+        try { await spam.checkMessage(user,{convId:conv.id,convKind:conv.kind}); }
+        catch(e){ if([403,429].includes(e.status)){await fail('restricted');continue;} throw e; }
         await storeMessage(ctx, { convId: conv.id, senderId: s.user_id, mid: s.client_mid, kind: 'm', prepared, senderKeyId, members });
         await db.run(`UPDATE scheduled_messages SET status = 'sent', sent_at = ?, envelopes = '{}' WHERE id = ?`, [nowIso(), s.id]);
         hub.emit([s.user_id], { t: 'scheduled', id: s.id });
@@ -111,6 +113,8 @@ export function createMaintenance(ctx) {
     const days = cfg?.retentionDays || 90;
     const cutoff = new Date(Date.now() - days * 86400_000).toISOString();
     let n = 0;
+    await db.run('DELETE FROM access_rules WHERE until_at<=? OR sanction_id IN (SELECT id FROM sanctions WHERE revoked_at IS NOT NULL)',[nowIso()]);
+    await db.run('DELETE FROM access_exceptions WHERE NOT EXISTS (SELECT 1 FROM access_rules WHERE access_rules.sanction_id=access_exceptions.sanction_id)');
     n += (await db.run('DELETE FROM sessions WHERE last_used_at < ?', [cutoff])).changes || 0;
     n += (await db.run(`UPDATE sessions SET ip = ?, user_agent = NULL WHERE created_at < ? AND ip IS NOT NULL AND ip != ?`, [IP_REMOVED, cutoff, IP_REMOVED])).changes || 0;
     n += (await db.run('DELETE FROM known_devices WHERE last_seen_at < ?', [cutoff])).changes || 0;

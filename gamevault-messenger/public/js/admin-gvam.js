@@ -143,10 +143,14 @@ export async function viewSupport(pane) {
 }
 
 // ================= Панель владельца =================
-export async function viewOwner(pane) {
+export async function viewOwner(pane,openAppeals) {
   const o = await A.get('/admin/owner/overview');
   const c = o.counts;
   pane.append(h('div', { class: 'ownerhero' }, icon('shield', 'ico xl'), h('div', null, h('b', { text: t('Панель владельца') }), h('div', { class: 'hint', text: `GameVault ${o.version} · Node ${o.node} · ${o.db === 'postgres' ? 'PostgreSQL (Neon)' : 'SQLite'} · ${t('работает')} ${Math.round(o.uptimeSec / 60)} ${t('мин')}` }))),
+    h('a',{class:'btn primary',href:'/control',text:t('Управление доступом к сайту')}),
+    h('div',{class:'stats'},stat(t('Активные баны'),fmt(o.safety.bans)),stat(t('Спам-блокировки'),fmt(o.safety.spam)),
+      stat(t('Расширенные запреты'),fmt(o.safety.linked)),h('button',{class:'btn sec',type:'button',onclick:openAppeals,text:t('Открытые апелляции')+' · '+fmt(o.safety.appeals)})),
+    h('div',{class:'hint',text:o.phoneRequired?t('Проверка номера включена'):t('Проверка номера выключена')}),
     h('div', { class: 'stats' }, ...Object.entries(c).map(([k, v]) => stat(({ users: t('Пользователей'), staff: t('Сотрудников'), verified: t('Верифицировано'), openSupport: t('Обращений в поддержку'), pendingVerify: t('Заявок на верификацию'), nft: t('NFT выпущено'), ownerReports: t('Жалоб, адресованных владельцу') })[k] || k, fmt(v)))),
     h('div', { class: 'notice', text: o.imagegen.configured ? t('Провайдер генерации изображений подключён.') : t('Провайдер генерации изображений не подключён (см. README: переменные IMAGEGEN_*). Студия работает с загрузкой фото и локальным NFT-стилизатором.') }),
     h('div', { class: 'notice', text: t('Только у владельца: выдача верификации «от разработчика», наказание аккаунтов «от команды», разбор заявок из бота, все жалобы на аккаунты «от разработчика» и «по заявке». Остальные права настраиваются в «Роли и права».') }));

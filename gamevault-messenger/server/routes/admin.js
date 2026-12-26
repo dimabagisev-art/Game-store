@@ -1,3 +1,4 @@
+import { availableKeys,rulesFor } from '../access.js';
 import { Router } from 'express';
 import { HttpError, ah, bad, nowIso, parsePaging } from '../util.js';
 import * as v from '../validators.js';
@@ -123,7 +124,11 @@ export function adminRoutes(ctx) {
       db.all('SELECT id, created_at, last_used_at, user_agent, ip FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY last_used_at DESC', [u.id, nowIso()]),
       db.get('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND expires_at > ?', [u.id, nowIso()]),
     ]);
+    const keys=req.user.role==='owner' && u.role==='user'?await availableKeys(db,cfg,u.id):null;
+    const rules=keys?await db.all(`SELECT r.kind,MAX(r.until_at) AS until_at FROM access_rules r JOIN sanctions s ON s.id=r.sanction_id
+      WHERE s.user_id=? AND s.revoked_at IS NULL AND r.until_at>? GROUP BY r.kind`,[u.id,nowIso()]):[];
     res.json({
+      ...(keys?{access:{ip:!!keys.ip.length,device:keys.device.length,phone:!!keys.phone.length,rules}}:{}),
       user: {
         id: u.id, username: u.username, displayName: u.display_name, role: u.role, status: u.status, createdAt: u.created_at,
         lastSeenAt: u.last_seen_at, online: hub.isOnline(u.id), emailVerified: !!u.email_verified_at, lang: u.lang,
@@ -159,10 +164,22 @@ export function adminRoutes(ctx) {
         throw new HttpError(403, 'Бессрочные наказания вам недоступны.');
       }
     }
-    const out = await sanctions.issue({ userId: u.id, kind, reason, duration, by: req.user.id });
-    await audit({ actor: req.user.id, event: 'sanction_' + kind, target: u.id, ip: req.ip, reason, next: { id: out.id, duration, expiresAt: out.expiresAt } });
+    const scope=b.scope??'account';
+    let rules=[];
+    if(scope!=='account'){
+      if(kind!=='ban' || req.user.role!=='owner' || u.role!=='user') throw new HttpError(403,'Недостаточно прав.');
+      await ctx.reauth(req,'linked_ban');
+      rules=await rulesFor(db,cfg,u.id,scope);
+    }
+    const out = await sanctions.issue({ userId: u.id, kind, reason, duration, by: req.user.id,rules });
+    await audit({ actor: req.user.id, event: 'sanction_' + kind, target: u.id, ip: req.ip, reason, next: { id: out.id, duration, scope, expiresAt: out.expiresAt } });
     res.status(201).json({ ok: true, id: out.id, expiresAt: out.expiresAt });
   }));
+
+  async function checkLinkedRevoke(req,id){
+    if(req.user.role!=='owner' && await db.get('SELECT 1 AS n FROM access_rules WHERE sanction_id=? AND until_at>?',[id,nowIso()]))
+      throw new HttpError(403,'Только для владельца.');
+  }
 
   r.post('/sanctions/:id/revoke', need('users.sanction_revoke'), ah(async (req, res) => {
     const id = parseInt(req.params.id, 10);
@@ -172,6 +189,7 @@ export function adminRoutes(ctx) {
     if (u && u.id !== req.user.id) await touch(req.user, u);
     else if (u) throw new HttpError(403, 'Нельзя снять наказание с самого себя.');
     const reason = reasonOf(req.body);
+    await checkLinkedRevoke(req,id);
     await sanctions.revoke(id, req.user.id, reason);
     await audit({ actor: req.user.id, event: 'sanction_revoked', target: s.user_id, ip: req.ip, reason, old: { id, kind: s.kind, expiresAt: s.expires_at }, next: 'revoked' });
     res.json({ ok: true });
@@ -258,7 +276,7 @@ export function adminRoutes(ctx) {
     conversationId: p.conversation_id, details: p.details,
     // Цитату пользователь приложил добровольно; сервер не может её проверить — переписка зашифрована.
     excerpt: p.excerpt, excerptUnverified: !!p.excerpt,
-    assignedTo: p.assigned_to, assignee: p.assignee_name, sanctionId: p.sanction_id,
+    assignedTo: p.assigned_to, assignee: p.assignee_name, linkedAccess:!!p.linked_access, sanctionId: p.sanction_id,
     note: p.resolution_note, createdAt: p.created_at, updatedAt: p.updated_at, resolvedAt: p.resolved_at,
   });
   const REPORT_SELECT = `SELECT p.*, a.username AS reporter_name, b.username AS reported_name, c.username AS assignee_name
@@ -267,7 +285,8 @@ export function adminRoutes(ctx) {
   r.get('/reports', need('reports.view'), ah(async (req, res) => {
     const where = [];
     const params = [];
-    if (REPORT_STATUSES.includes(req.query.status)) { where.push('p.status = ?'); params.push(req.query.status); }
+    if(req.query.status==='open') where.push("p.status IN ('new','reviewing')");
+    else if (REPORT_STATUSES.includes(req.query.status)) { where.push('p.status = ?'); params.push(req.query.status); }
     if (typeof req.query.category === 'string' && /^[a-z_]{2,20}$/.test(req.query.category)) { where.push('p.category = ?'); params.push(req.query.category); }
     if (req.query.assigned === 'me') { where.push('p.assigned_to = ?'); params.push(req.user.id); }
     else if (req.query.assigned === 'none') where.push('p.assigned_to IS NULL');
@@ -314,13 +333,22 @@ export function adminRoutes(ctx) {
     const status = v.oneOf(req.body?.status, 'Статус', REPORT_STATUSES, { field: 'status' });
     const note = v.text(req.body?.note ?? '', 'Заметка', { max: 500, required: false, field: 'note' });
     const closing = status === 'resolved' || status === 'dismissed';
+    if(p.category==='appeal' && p.reporter_id===req.user.id) throw new HttpError(403,'Нельзя снять наказание с самого себя.');
+    if(p.category==='appeal' && closing && !note) throw bad('Укажите решение для автора апелляции.');
+    if(p.category==='appeal' && req.body?.revoke && status!=='resolved') throw bad('Выберите статус «Решена».');
     // Апелляцию можно удовлетворить, сняв оспариваемое наказание
     if (p.category === 'appeal' && status === 'resolved' && req.body?.revoke && p.sanction_id) {
       if (!(await rbac.can(req.user.role, 'users.sanction_revoke'))) throw new HttpError(403, 'Недостаточно прав для снятия наказания.');
       const s = await db.get('SELECT id, user_id, revoked_at FROM sanctions WHERE id = ?', [p.sanction_id]);
-      if (s && !s.revoked_at) {
+      if(s && !s.revoked_at && p.linked_access){
+        if(!p.reporter_id||s.user_id===p.reporter_id||req.user.role!=='owner') throw new HttpError(403,'Недостаточно прав.');
+        await db.run('INSERT INTO access_exceptions(sanction_id,user_id) VALUES(?,?) ON CONFLICT DO NOTHING',[s.id,p.reporter_id]);
+        await audit({actor:req.user.id,event:'access_exception',target:p.reporter_id,ip:req.ip,meta:{sanction:s.id,report:p.id}});
+      } else if (s && !s.revoked_at) {
+        if(s.user_id!==p.reporter_id || s.user_id===req.user.id) throw new HttpError(403,'Недостаточно прав.');
         const u = await db.get('SELECT id, role FROM users WHERE id = ?', [s.user_id]);
         if (u && u.id !== req.user.id) await touch(req.user, u);
+        await checkLinkedRevoke(req,s.id);
         await sanctions.revoke(s.id, req.user.id, note || 'Апелляция удовлетворена');
         await audit({ actor: req.user.id, event: 'sanction_revoked', target: s.user_id, ip: req.ip, reason: 'appeal #' + p.id, next: 'revoked' });
       }

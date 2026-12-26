@@ -1,3 +1,4 @@
+import { keysFor,linkedBan } from './access.js';
 import crypto from 'node:crypto';
 import { HttpError, ah, nowIso } from './util.js';
 
@@ -31,10 +32,10 @@ export function createSessions({ db, cfg }) {
   }
 
   /** Находит пользователя по cookie (для HTTP и для WebSocket). */
-  async function userFromToken(token) {
+  async function userFromToken(token,keys) {
     if (typeof token !== 'string' || token.length < 20 || token.length > 100) return null;
     const row = await db.get(
-      `SELECT ${USER_COLS}, s.id AS session_id, s.last_used_at AS session_used
+      `SELECT ${USER_COLS}, u.verified_phone_tag, s.id AS session_id, s.last_used_at AS session_used
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ? AND s.expires_at > ?`,
       [hashToken(token), nowIso()]
@@ -51,6 +52,8 @@ export function createSessions({ db, cfg }) {
       await db.run('DELETE FROM sessions WHERE user_id = ?', [row.id]);
       return null;
     }
+    if(keys && await linkedBan(db,keys,row)) return null;
+    delete row.verified_phone_tag;
     row.mute = lim.find((x) => x.kind === 'mute') || null;
     row.spamBlock = lim.find((x) => x.kind === 'spam') || null;
     // обновляем «последнее использование» не чаще раза в 5 минут
@@ -62,7 +65,7 @@ export function createSessions({ db, cfg }) {
 
   const attach = ah(async (req, res, next) => {
     req.user = null;
-    const u = await userFromToken(req.cookies?.[cookieName]);
+    const u = await userFromToken(req.cookies?.[cookieName],keysFor(cfg,req.ip,req.cookies));
     if (u) {
       req.user = u;
       req.sessionId = u.session_id;

@@ -1,3 +1,5 @@
+import { keysFor } from './access.js';
+import { isStaff } from './rbac.js';
 import { locked } from './control.js';
 import { WebSocketServer } from 'ws';
 import { nowIso } from './util.js';
@@ -27,6 +29,7 @@ export function createHub({ db, cfg, sessions }) {
   let wss = null;
   let heartbeat = null;
   let closed = false;
+  let clientIp=req=>req.socket.remoteAddress;
 
   const isOnline = (id) => (byUser.get(id)?.size || 0) > 0;
 
@@ -107,11 +110,13 @@ export function createHub({ db, cfg, sessions }) {
         if (!allowed) return reject(403, 'Forbidden');
 
         if(await locked(db)) return reject(503,'Unavailable');
-        const user = await sessions.userFromToken(parseCookies(req.headers.cookie)[cfg.session.cookieName]);
+        const cookies=parseCookies(req.headers.cookie);
+        const keys=keysFor(cfg,clientIp(req),cookies);
+        const user=await sessions.userFromToken(cookies[cfg.session.cookieName],keys);
         if (!user) return reject(401, 'Unauthorized');
 
         if(await locked(db)) return reject(503,'Unavailable');
-        wss.handleUpgrade(req, socket, head, (ws) => onConnect(ws, user));
+        wss.handleUpgrade(req, socket, head, (ws) => onConnect(ws, user,keys));
       } catch (e) {
         console.error('[ws] ошибка подключения:', e.message);
         reject(500, 'Server Error');
@@ -130,7 +135,8 @@ export function createHub({ db, cfg, sessions }) {
     heartbeat.unref();
   }
 
-  async function onConnect(ws, user) {
+  async function onConnect(ws, user,keys) {
+    ws.accessKeys=isStaff(user.role)?[]:Object.values(keys).filter(Boolean);
     ws.userId = user.id;
     ws.sessionId = user.session_id;
     ws.alive = true;
@@ -231,5 +237,5 @@ export function createHub({ db, cfg, sessions }) {
   const onCloseHook = (fn) => closeHooks.push(fn);
   const setSigGate = (fn) => { sigGate = fn; };
 
-  return { suspend:()=>disconnectWhere(()=>true,4012), onCloseHook, onConnectHook, onOfflineHook, setSigGate, attach, emit, isOnline, presenceChanged, disconnectUser, disconnectSession, markDelivered, deliverBacklog, onClient, send, close, byUser, setLogger, wsCount };
+  return { setClientIp:fn=>{clientIp=fn;},disconnectLinked:tags=>disconnectWhere(ws=>ws.accessKeys?.some(k=>tags.has(k))), suspend:()=>disconnectWhere(()=>true,4012), onCloseHook, onConnectHook, onOfflineHook, setSigGate, attach, emit, isOnline, presenceChanged, disconnectUser, disconnectSession, markDelivered, deliverBacklog, onClient, send, close, byUser, setLogger, wsCount };
 }

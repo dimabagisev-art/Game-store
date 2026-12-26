@@ -13,6 +13,8 @@
   <h1 id="title">Управление сайтом</h1>
   <p id="status" role="status">Проверяем доступ…</p>
   <noscript>Для входа включите JavaScript.</noscript>
+  <button class="secondary" id="check">Проверить доступность</button>
+  <p id="result" role="status"></p>
   <div id="home" hidden>
     <section>
       <h2>Ограничить доступ</h2>
@@ -48,6 +50,7 @@
     <button class="primary" id="submit" type="submit">Открыть сайт</button>
   </form>
   <p role="alert" id="error"></p>
+  <button class="secondary" id="reload" hidden>Обновить панель</button>
   <button id="back" class="link" hidden>← Назад</button>
   <footer><span>Панель владельца</span><a href="/">На главную</a></footer>
 </main>

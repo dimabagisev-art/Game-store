@@ -17,20 +17,28 @@ export function createSanctions({ db, hub }) {
   }
 
   /** duration — ключ из DURATIONS; для автоматических наказаний можно передать ms напрямую. */
-  async function issue({ userId, kind, reason, duration, ms: customMs, by = null, source = 'manual', reportId = null }) {
+  async function issue({ userId, kind, reason, duration, ms: customMs, by = null, source = 'manual', reportId = null, rules=[] }) {
     if (!KINDS.includes(kind)) throw new HttpError(400, 'Неизвестный тип наказания.', 'kind');
     if (customMs == null && !Object.hasOwn(DURATIONS, duration) && kind !== 'warn') throw new HttpError(400, 'Неверный срок.', 'duration');
     const ms = kind === 'warn' ? null : customMs ?? DURATIONS[duration];
     const now = Date.now();
     const expires = kind === 'warn' || ms == null ? null : new Date(now + ms).toISOString();
-    const row = await db.get(
+    const row = await db.tx(async tx=>{
+      const entry=await tx.get(
       `INSERT INTO sanctions (user_id, kind, reason, source, created_by, created_at, expires_at, report_id)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       [userId, kind, reason, source, by, new Date(now).toISOString(), expires, reportId]
     );
+      if(kind==='ban'){
+        for(const r of rules) await tx.run('INSERT INTO access_rules(sanction_id,kind,tag,until_at) VALUES(?,?,?,?)',
+          [entry.id,r.kind,r.value,expires && expires<r.limit?expires:r.limit]);
+        await tx.run('DELETE FROM sessions WHERE user_id = ?', [userId]);
+      }
+      return entry;
+    });
     if (kind === 'ban') {
-      await db.run('DELETE FROM sessions WHERE user_id = ?', [userId]);
       hub?.disconnectUser(userId);
+      if(rules.length) hub?.disconnectLinked(new Set(rules.map(r=>r.value)));
     }
     await notice(userId, kind === 'warn' ? 'warning' : 'sanction', { id: row.id, kind, reason, expiresAt: expires });
     return { id: row.id, expiresAt: expires };

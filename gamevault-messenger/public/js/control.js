@@ -1,9 +1,22 @@
 const el=id=>document.getElementById(id);
 const show=(id,visible)=>{el(id).hidden=!visible;};
 const say=(id,text)=>{el(id).textContent=text;};
-const labels={maintenance:'Технические работы',blackout:'Закрыть бессрочно',open:'Сайт открыт',policy:'Настройки античита'};
+const labels={restored:'Доступ восстановлен через хостинг',maintenance:'Технические работы',blackout:'Закрыть бессрочно',open:'Сайт открыт',policy:'Настройки античита'};
 let state,mode,prepared,closed,recovery=false,busy=false;
-const fail=msg=>say('error',msg);
+const fail=msg=>{say('error',msg);show('reload',!!msg);};
+el('reload').onclick=()=>location.reload();
+el('check').onclick=async()=>{
+  el('check').disabled=true;
+  say('result','Проверяем главную страницу и базу данных…');
+  try {
+    const get=path=>fetch(path,{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(12000)});
+    const [health,main]=await Promise.all([get('/healthz'),get('/')]);
+    const ok=health.ok && (await health.json()).ok;
+    say('result',!ok?'База данных недоступна.':main.ok?'Главная страница доступна. База данных отвечает.':
+      main.status===503?'Доступ для посетителей закрыт. База данных отвечает.':'Главная страница недоступна. HTTP '+main.status);
+  } catch {say('result','Не удалось выполнить проверку. Повторите позже.');}
+  finally {el('check').disabled=false;}
+};
 
 async function request(route,body){
   const response=await fetch('/control/'+route,{cache:'no-store',...(body?{
@@ -59,7 +72,9 @@ function factors(){
 function access(){
   const closing=!closed && mode!=='open';
   page('access',closed?'Открыть сайт':closing?labels[mode]:'Сохранить настройки',
-    closed?'Используйте пароль владельца, который закрыл сайт. После открытия для входа в аккаунт может понадобиться авторизация.':
+    closed?(state.mode==='maintenance'?'Идут технические работы. ':'Сайт закрыт бессрочно. ')+
+      'Введите пароль владельца, который закрыл сайт, и новый код 2FA. '+(state.keyRequired?
+      'Понадобится сохранённый ключ закрытия.':'Браузер и сеть совпадают. Ключ закрытия не нужен.'):
     closing?'Шаг 2 из 2. Звонки прервутся, часы партий остановятся. Для открытия нажмите «Вход владельца» на главной странице.':
     el('policy').selectedOptions[0].text+' · '+el('sensitivity').selectedOptions[0].text);
   show('match',closing);
@@ -128,7 +143,9 @@ el('access').onsubmit=async event=>{
   try {
     await request(closed?'open':'update',data);
     clearSensitive();
-    location.replace(closed?'/':mode==='open'?'/control#saved':'/');
+    if(!closed && mode==='open'){
+      location.replace('/control?saved=1');
+    } else location.replace(closed?'/':'/control?closed=1');
   } catch(e){
     if(e.code==='key_required'){state.keyRequired=true;factors();}
     fail(e.message);
@@ -145,10 +162,10 @@ try {
   closed=state.mode!=='open';
   say('badge',closed?'Закрыт':'Открыт');
   el('badge').classList.toggle('closed',closed);
-  if(closed) access();
+  if(closed){history.replaceState(null,'','/control');access();}
   else{
     home();
-    if(location.hash==='#saved'){
+    if(location.search==='?saved=1'){
       say('status','Настройки Адам Протекта сохранены. Сайт открыт.');
       history.replaceState(null,'','/control');
     }
@@ -161,7 +178,7 @@ try {
     if(!state.history.length) say('history','Действий пока нет.');
   }
 } catch(e){
-  say('badge','Нет доступа');
+  show('reload',true);say('badge','Нет доступа');
   say('status',e.status===403?'Войдите на главной странице как владелец и откройте панель через настройки администратора.':
     'Не удалось загрузить панель. Проверьте соединение и обновите страницу.');
 }

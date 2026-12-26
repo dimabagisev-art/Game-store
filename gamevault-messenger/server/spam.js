@@ -16,6 +16,7 @@ import { isStaff } from './rbac.js';
  */
 export const SPAM_LIMITS = {
   windowMs: 10 * 60_000,
+  fanoutNew: 6, fanout: 14, repeatInChat: 6,
   burstPerMin: 90,            // сообщений в минуту со всех чатов — выше только притормаживаем
   sameFpChats: 5,             // одинаковый отпечаток в стольких разных чатах…
   sameFpCount: 8,             // …и столько раз за окно — рассылка
@@ -48,6 +49,8 @@ export function createSpam({ db, sanctions, audit, limits = {} }) {
       const st = await db.get(`SELECT value FROM economy_settings WHERE key = 'verify_spam_immunity'`);
       if (!st || st.value !== '0') { await audit({ actor: null, event: 'spam_auto_block_skipped_verified', target: user.id, meta: { code } }); return; }
     }
+    const existing=(await sanctions.active(user.id)).spam;
+    if(existing) throw slow('Дождитесь окончания ограничения.');
     const prev = Number((await db.get(
       `SELECT COUNT(*) AS n FROM sanctions WHERE user_id = ? AND kind = 'spam' AND source = 'auto' AND created_at > ?`, [user.id, since(7 * 86400_000)]
     )).n);
@@ -60,7 +63,15 @@ export function createSpam({ db, sanctions, audit, limits = {} }) {
   const slow = (text) => new HttpError(429, text, undefined, 'slow_down');
 
   /** Проверка перед отправкой сообщения (kind 'm'). Бросает HttpError, если отправлять нельзя. */
-  async function checkMessage(user, { convId, fp, lk, convKind }) {
+  // Requests for one sender are checked in order, including scheduled deliveries.
+  const pending=new Map();
+  async function checkMessage(user, data){
+    const tail=pending.get(user.id)||Promise.resolve();
+    const job=tail.catch(()=>{}).then(()=>inspectMessage(user,data));
+    pending.set(user.id,job);
+    try {return await job;} finally {if(pending.get(user.id)===job) pending.delete(user.id);}
+  }
+  async function inspectMessage(user, { convId, fp, lk, convKind }) {
     if (user.mute) {
       throw new HttpError(403, 'Вам временно запрещено отправлять сообщения.', undefined, 'muted',
         { restriction: { kind: 'mute', reason: user.mute.reason, expiresAt: user.mute.expires_at } });
@@ -77,11 +88,26 @@ export function createSpam({ db, sanctions, audit, limits = {} }) {
     }
     if (!exempt(user)) {
       if ((await count(user.id, 'msg', 60_000)) >= L.burstPerMin) throw slow('Слишком много сообщений подряд. Подождите немного.');
+      if(convKind==='dm'){
+        const chats=await db.all("SELECT DISTINCT ref FROM spam_events WHERE kind='out_dm' AND user_id=? AND created_at>?",[user.id,since(60000)]);
+        const many=new Set([...chats.map(r=>r.ref),convId]).size;
+        if(many>=(isNew(user)?L.fanoutNew:L.fanout)){
+          const attempts=await count(user.id,'fanout_limit',L.windowMs);
+          await event(user.id,'fanout_limit',{ref:convId});
+          if(attempts>=2) await autoBlock(user,'массовая рассылка по личным чатам','dm_fanout');
+          throw slow('Слишком много разных чатов за минуту. Попробуйте позже.');
+        }
+      }
       if (cleanFp) {
         const rows = await db.all(
           `SELECT ref, COUNT(*) AS n FROM spam_events WHERE user_id = ? AND kind = 'msg' AND fp = ? AND created_at > ? GROUP BY ref`,
           [user.id, cleanFp, since(L.windowMs)]
         );
+        if((convKind==='group'||link) && Number(rows.find(r=>r.ref===convId)?.n)>=L.repeatInChat){
+          const burst=await db.get("SELECT COUNT(*) AS n FROM spam_events WHERE kind='msg' AND user_id=? AND ref=? AND fp=? AND created_at>?",
+            [user.id,convId,cleanFp,since(15000)]);
+          if(Number(burst.n)>=L.repeatInChat) throw slow('Слишком много повторов. Подождите 15 секунд.');
+        }
         const total = rows.reduce((a, r) => a + Number(r.n), 0);
         const chats = new Set(rows.map((r) => r.ref).concat([convId])).size;
         if (chats >= L.sameFpChats && total + 1 >= L.sameFpCount) {
@@ -94,6 +120,7 @@ export function createSpam({ db, sanctions, audit, limits = {} }) {
         if (chats >= L.linkChatsNew) await autoBlock(user, 'подозрительная рассылка ссылок с нового аккаунта', 'new_links');
       }
     }
+    if(convKind==='dm' && !exempt(user)) await event(user.id,'out_dm',{ref:convId});
     await event(user.id, 'msg', { fp: cleanFp, ref: convId });
     if (link && convKind !== 'saved') await event(user.id, 'link', { ref: convId });
   }

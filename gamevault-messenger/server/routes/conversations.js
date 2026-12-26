@@ -443,8 +443,8 @@ export function conversationRoutes(ctx) {
       const dup = await db.get('SELECT id, seq, created_at FROM messages WHERE conversation_id = ? AND client_mid = ? AND sender_id = ?', [conv.id, b.mid, req.user.id]);
       if (dup) return res.json({ id: dup.id, seq: dup.seq, createdAt: dup.created_at, duplicate: true });
 
-      if (kind === 'm') await spam.checkMessage(req.user, { convId: conv.id, fp: b.fp, lk: b.lk, convKind: conv.kind });
       const { prepared, senderKeyId } = await checkEnvelopes(req.user, conv.id, b.envelopes, members);
+      if (kind === 'm') await spam.checkMessage(req.user, { convId: conv.id, fp: b.fp, lk: b.lk, convKind: conv.kind });
       const out = await storeMessage(ctx, { convId: conv.id, senderId: req.user.id, mid: b.mid, kind, prepared, senderKeyId, members });
       res.status(201).json(out);
     })

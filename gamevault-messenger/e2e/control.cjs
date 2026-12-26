@@ -15,6 +15,8 @@ const assert=require('node:assert/strict');
     await page.context().addCookies([...owner.jar].map(([name,value])=>({name,value,url:s.origin})));
     page.setDefaultTimeout(6000);
     await page.goto(s.origin+'/control');
+    await page.click('#check');
+    await page.waitForFunction(()=>document.querySelector('#result').textContent.includes('доступна'));
     await page.click('#maintenance');
     await page.waitForSelector('#secret');
     const key=await page.textContent('#secret');
@@ -32,6 +34,9 @@ const assert=require('node:assert/strict');
       await page.click('#submit');
     }
     await submit(step);
+    await page.waitForFunction(()=>document.querySelector('#badge')?.textContent==='Закрыт');
+    assert.equal(await page.isVisible('#password'),true);
+    await page.goto(s.origin+'/');
     await page.waitForSelector('a[href="/control"]');
     await page.click('a[href="/control"]');
     await page.waitForSelector('#password');

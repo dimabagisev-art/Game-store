@@ -84,6 +84,9 @@ export async function createApp({ db, cfg }) {
 
   app.disable('x-powered-by');
   app.set('trust proxy', parseTrustProxy(cfg.trustProxy));
+  hub.setClientIp(req=>Object.getOwnPropertyDescriptor(express.request,'ip').get.call({
+    app,headers:req.headers,connection:req.socket,socket:req.socket
+  }));
 
   const turnstile = cfg.turnstileSiteKey ? ['https://challenges.cloudflare.com'] : [];
   // WebSocket на тот же хост; явные ws:/wss: нужны старым Safari, где 'self' не покрывает WebSocket
@@ -164,6 +167,7 @@ export async function createApp({ db, cfg }) {
     }
     res.json({
       siteName: cfg.siteName,
+      phoneRequired:!!cfg.phoneRequired,
       retentionDays: cfg.retentionDays,
       messageRetentionDays: cfg.messageRetentionDays,
       contactEmail: s.contact_email || cfg.contactEmail || null,

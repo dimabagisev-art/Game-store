@@ -194,6 +194,12 @@ export function socialAdminRoutes(ctx) {
     if (req.user.role !== 'owner') throw new HttpError(403, 'Только для владельца.');
     const c = async (sql, p = []) => Number((await db.get(sql, p)).n);
     res.json({
+      safety: await db.get(`SELECT
+        (SELECT COUNT(DISTINCT user_id) FROM sanctions WHERE kind='ban' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)) AS bans,
+        (SELECT COUNT(DISTINCT user_id) FROM sanctions WHERE kind='spam' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)) AS spam,
+        (SELECT COUNT(*) FROM reports WHERE category='appeal' AND status IN ('new','reviewing')) AS appeals,
+        (SELECT COUNT(DISTINCT r.sanction_id) FROM access_rules r JOIN sanctions s ON s.id=r.sanction_id WHERE s.revoked_at IS NULL AND r.until_at>?) AS linked`,Array(3).fill(nowIso())),
+      phoneRequired: !!cfg.phoneRequired,
       version: pkg.version, uptimeSec: Math.round(process.uptime()), node: process.version, db: cfg.databaseUrl ? 'postgres' : 'sqlite',
       counts: { users: await c(`SELECT COUNT(*) AS n FROM users WHERE status != 'deleted'`), staff: await c(`SELECT COUNT(*) AS n FROM users WHERE role != 'user'`), verified: await c('SELECT COUNT(*) AS n FROM verifications'), nft: await c('SELECT COUNT(*) AS n FROM nft_items'), openSupport: await c(`SELECT COUNT(*) AS n FROM support_threads WHERE status = 'open'`), pendingVerify: await c(`SELECT COUNT(*) AS n FROM verification_requests WHERE status = 'pending'`), ownerReports: await c(`SELECT COUNT(*) AS n FROM reports WHERE route = 'owner' AND status IN ('new','reviewing')`) },
       imagegen: { configured: !!(process.env.IMAGEGEN_PROVIDER && process.env.IMAGEGEN_PROVIDER !== 'none' && process.env.IMAGEGEN_KEY) },

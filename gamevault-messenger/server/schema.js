@@ -1003,4 +1003,25 @@ export const MIGRATIONS = [
       'ALTER TABLE users ADD COLUMN chess_region TEXT',
     ],
   },
+  {
+    id:'014_access_review',
+    up:[
+      'ALTER TABLE users ADD COLUMN verified_phone_tag TEXT',
+      'CREATE UNIQUE INDEX users_phone_tag ON users(verified_phone_tag) WHERE verified_phone_tag IS NOT NULL',
+      `CREATE TABLE access_rules (
+        sanction_id INTEGER NOT NULL REFERENCES sanctions(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL, tag TEXT NOT NULL, until_at TEXT NOT NULL,
+        PRIMARY KEY(sanction_id,kind,tag)
+      )`,
+      'CREATE INDEX access_lookup ON access_rules(tag,until_at)',
+      `CREATE TABLE access_exceptions (
+        sanction_id INTEGER NOT NULL REFERENCES sanctions(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        PRIMARY KEY(sanction_id,user_id)
+      )`,
+      'ALTER TABLE reports ADD COLUMN linked_access INTEGER NOT NULL DEFAULT 0',
+      'CREATE INDEX appeal_lookup ON reports(reporter_id,sanction_id,category,id)',
+      'CREATE INDEX spam_recent ON spam_events(user_id,kind,created_at,ref)',
+    ],
+  },
 ];

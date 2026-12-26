@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {startServer,Client} from './helpers.js';
+
+const other={headers:{'X-Forwarded-For':'192.0.2.130'}};
+const login=(client,login)=>client.post('/auth/login',{login,password:'Correct-Horse-9'},other);
+const ban={kind:'ban',duration:'7d',scope:'both',reason:'Confirmed abusive activity'};
+for(const kind of ['sqlite','pg']) test(kind+' linked restrictions and appeals',async t=>{
+  const s=await startServer(kind);
+  t.after(()=>s.close());
+  const owner=new Client(s),target=new Client(s),peer=new Client(s);
+  await owner.login(s.cfg.adminEmail,s.cfg.adminPassword);
+  const id=(await target.register('target')).data.user.id;
+  await peer.register('neighbour');
+  const ws=await peer.connect();
+  const path='/admin/users/'+id+'/sanction';
+  assert.ok((await owner.post(path,ban)).status>=400);
+  const result=await owner.post(path,{...ban,password:s.cfg.adminPassword});
+  assert.equal(result.status,201,JSON.stringify(result.data));
+  assert.equal((await owner.get('/admin/owner/overview')).data.safety.linked,1);
+  assert.equal((await peer.get('/auth/me')).data.user,null);
+  assert.ok(ws.readyState>=2);
+  await assert.rejects(peer.connect(),/ws 40/);
+  assert.equal((await new Client(s).register('newdevice')).data.code,'access_limited');
+  assert.equal((await login(target,'neighbour')).data.ban.linked,true);
+  assert.equal((await login(new Client(s),'neighbour')).status,200);
+  assert.equal((await login(new Client(s),'target')).data.ban.linked,false);
+  const client=new Client(s);
+  const blocked=async()=> (await client.login('neighbour')).data.ban;
+  const ticket=(await blocked()).ticket;
+  const body={text:'I use the same shared network.',ticket};
+  const r=await client.post('/auth/appeal',body);
+  assert.equal(r.status,201,JSON.stringify(r.data));
+  assert.equal((await client.post('/auth/appeal',body)).status,401);
+  const report='/admin/reports/'+r.data.id;
+  await owner.post(report+'/reply',{note:'private note',internal:true});
+  await owner.post(report+'/reply',{note:'public reply'});
+  const next=await blocked();
+  assert.equal(next.appeal.status,'new');
+  assert.deepEqual(next.appeal.events.map(x=>x.note),['public reply']);
+  assert.equal((await client.post('/auth/appeal',{...body,ticket:next.ticket,evidence:true,reportId:r.data.id})).status,201);
+  assert.equal((await owner.post(report+'/status',{status:'resolved',revoke:true})).status,400);
+  assert.equal((await owner.post(report+'/status',{status:'resolved',revoke:true,note:'Shared access confirmed.'})).status,200);
+  assert.equal((await client.login('neighbour')).status,200);
+  assert.equal((await target.login('target')).data.ban.linked,false);
+  assert.equal((await owner.post('/admin/sanctions/'+result.data.id+'/revoke',{reason:'Test completed'})).status,200);
+  assert.equal((await target.login('target')).status,200);
+});
+test('verified phone requires approval and follows the account across browsers',async t=>{
+  const service='VA'+'a'.repeat(32);
+  const s=await startServer('sqlite',{phoneRequired:true,sms:{service,account:'AC'+'b'.repeat(32),token:'dummy'},
+    smsFetch:async(url,{body})=>({ok:true,status:200,json:async()=>({service_sid:service,to:body.get('To'),
+      status:url.endsWith('VerificationCheck') && body.get('Code')==='123456'?'approved':'pending'})})});
+  t.after(()=>s.close());
+  const c=new Client(s),owner=new Client(s);
+  await owner.login(s.cfg.adminEmail,s.cfg.adminPassword);
+  const phone='+12025550127';
+  const ft=(await c.get('/auth/form-token')).data.token;
+  assert.equal((await c.post('/auth/phone-code',{ft,phone})).status,200);
+  assert.equal((await c.register('example1',{phone,sms:'123457'})).status,400);
+  const id=(await c.register('example1',{phone,sms:'123456'})).data.user.id;
+  const row=await s.db.get('SELECT verified_phone_tag FROM users WHERE id=?',[id]);
+  assert.match(row.verified_phone_tag,/^[a-f0-9]{64}$/);
+  assert.equal((await owner.post('/admin/users/'+id+'/sanction',{...ban,scope:'phone',password:s.cfg.adminPassword})).status,201);
+  assert.equal((await new Client(s).register('example2',{phone,sms:'123456'})).data.code,'access_limited');
+});
+test('parallel DM fanout without fingerprints triggers a temporary restriction',async t=>{
+  const s=await startServer();
+  t.after(()=>s.close());
+  const id=(await new Client(s).register('sender')).data.user.id;
+  const {spam,sanctions}=s.app.locals.ctx;
+  const user={id,role:'user',created_at:new Date().toISOString()};
+  const results=await Promise.allSettled(Array.from({length:spam.limits.fanoutNew+2},(_,i)=>spam.checkMessage(user,{convKind:'dm',convId:i+1})));
+  assert.equal(results.filter(x=>x.status==='rejected').length,3);
+  assert.ok((await sanctions.active(id)).spam.expires_at);
+});

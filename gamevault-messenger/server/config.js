@@ -15,6 +15,8 @@ export function loadConfig(overrides = {}) {
 
   const cfg = {
     isProd,
+    phoneRequired:bool(env.REQUIRE_PHONE_VERIFICATION),
+    sms:{account:env.TWILIO_ACCOUNT_SID,token:env.TWILIO_AUTH_TOKEN,service:env.TWILIO_VERIFY_SERVICE_SID},
     siteName: 'GameVault Messenger',
     port: Number(env.PORT) || 3000,
     siteUrl: (env.SITE_URL || env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, ''),
@@ -122,5 +124,7 @@ export function assertProductionConfig(cfg) {
   if (cfg.requireEmailVerification && !cfg.mailEnabled) {
     problems.push('REQUIRE_EMAIL_VERIFICATION=true, но почта не настроена (SMTP_URL или RESEND_API_KEY).');
   }
+  if(cfg.phoneRequired && (!/^AC[0-9a-f]{32}$/i.test(cfg.sms.account)||!cfg.sms.token||!/^VA[0-9a-f]{32}$/i.test(cfg.sms.service)))
+    problems.push('REQUIRE_PHONE_VERIFICATION requires Twilio Verify credentials.');
   if (problems.length) throw new Error('Ошибка конфигурации:\n - ' + problems.join('\n - '));
 }

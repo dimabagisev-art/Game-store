@@ -104,7 +104,7 @@ export function openAdmin() {
   const win = modal({title:t('Админ-панель')+' · '+roleLabel(S.me.role),wide:true,
     body:h('div',{class:'admin-shell'},bar,picker,pane)});
   win.el.classList.add('adminbox');
-  async function show(key) {
+  async function show(key,filter) {
     const {title,view} = views.get(key);
     picker.value = key;
     for(const [k,{button}] of views) {
@@ -116,7 +116,11 @@ export function openAdmin() {
     pane.setAttribute('aria-busy','true');
     pane.replaceChildren(h('h2',{text:title}),loader,target);
     pane.scrollTop = 0;
-    try { await view(target); }
+    try {
+      if(key==='owner') await view(target,()=>show('reports','appeal'));
+      else if(key==='reports') await view(target,filter);
+      else await view(target);
+    }
     catch(e) {
       if(!target.isConnected) return;
       target.replaceChildren(h('div',{class:'notice',role:'alert',text:t('Не удалось загрузить раздел')}),
@@ -195,13 +199,38 @@ async function openUser(id, onChange) {
     const target = u.role;
     const order = ['user','observer','support','moderator','administrator','owner'];
     const lower = u.id !== S.me.id && order.includes(target) && order.indexOf(target) < order.indexOf(S.me.role);
+    if(r.access?.rules.length){
+      const labels={ip:'IP',device:t('Устройство'),phone:t('Телефон')};
+      for(const rule of r.access.rules) body.append(h('div',{class:'notice',text:labels[rule.kind]+' · '+t('до {date}',{date:fmtDt(rule.until_at)})}));
+    }
     if (kinds.length && lower) {
       const kind = sel(kinds);
       const dur = sel(DURATIONS.filter((d) => d !== 'permanent' || can(S.me, 'sanctions.permanent')).map((d) => [d, durationLabel(d)]), '24h');
       const reason = h('input', { maxlength: 300, placeholder: t('Причина (обязательно, её увидит пользователь)') });
-      kind.onchange = () => { dur.disabled = kind.value === 'warn'; };
-      body.append(h('h3', { text: t('Выдать наказание') }), h('div', { class: 'row', style: 'flex-wrap:wrap' }, kind, dur, reason,
-        h('button', { class: 'btn small danger', onclick: act(async () => { await A.post(`/admin/users/${id}/sanction`, { kind: kind.value, duration: dur.value, reason: reason.value }); }, t('Наказание выдано')) }, t('Выдать'))));
+      const access=r.access||{};
+      const scopes=[['account',t('Только аккаунт')]];
+      if(access.device) scopes.push(['device',t('Аккаунт и браузеры')+' ('+access.device+')']);
+      if(access.ip) scopes.push(['ip',t('Аккаунт и последний IP')]);
+      if(access.device && access.ip) scopes.push(['both',t('Аккаунт, IP и браузеры')]);
+      if(access.phone) scopes.push(['phone',t('Аккаунт и подтверждённый номер')]);
+      if(access.device && access.ip && access.phone) scopes.push(['all',t('Все доступные признаки')]);
+      const scope=sel(scopes,'account');
+      scope.setAttribute('aria-label',t('Область блокировки'));
+      const risk=t('Блокировка по IP затронет всех пользователей общей сети на срок до суток. Для браузеров и подтверждённого номера предел составляет 90 дней.');
+      const extra=h('div',{class:'stack'},scope,h('div',{class:'hint',text:risk}));
+      kind.onchange = () => { dur.disabled = kind.value === 'warn'; extra.hidden=kind.value!=='ban'||!r.access; };
+      kind.onchange();
+      body.append(h('h3', { text: t('Выдать наказание') }), h('div', { class: 'row', style: 'flex-wrap:wrap' }, kind, dur, reason,extra,
+        h('button', { class: 'btn small danger', onclick: act(async () => {
+          const body={kind:kind.value,duration:dur.value,reason:reason.value,scope:kind.value==='ban'?scope.value:'account'};
+          if(body.scope!=='account'){
+            const auth=await reauthBox(t('Подтвердите блокировку'),scope.selectedOptions[0].text+'. '+risk,{danger:true});
+            if(!auth) return;
+            body.password=auth.password;
+          }
+          await A.post(`/admin/users/${id}/sanction`,body);
+          toast(t('Наказание выдано'));
+        }) }, t('Выдать'))));
     } else if (u.role !== 'user') body.append(h('div', { class: 'hint', text: t('Сотрудников с равными или более высокими правами наказывать нельзя.') + ` (${roleLabel(target)})` }));
     // действия
     const row = h('div', { class: 'row', style: 'flex-wrap:wrap' });
@@ -241,9 +270,9 @@ function revokeDialog(sid, done) {
 }
 
 // ---------- Жалобы и обращения ----------
-async function viewReports(pane) {
-  const st = sel([['', t('Любой статус')], ...REPORT_STATUSES.map((s) => [s, reportStatus(s)])]);
-  const cat = sel([['', t('Любая категория')], ...REPORT_CATEGORIES.map((s) => [s, reportCategory(s)])]);
+async function viewReports(pane,filter) {
+  const st = sel([['', t('Любой статус')], ['open',t('Открытые')], ...REPORT_STATUSES.map((s) => [s, reportStatus(s)])],filter?'open':'');
+  const cat = sel([['', t('Любая категория')], ...REPORT_CATEGORIES.map((s) => [s, reportCategory(s)])],filter);
   const asg = sel([['', t('Все')], ['me', t('Назначены мне')], ['none', t('Без ответственного')]]);
   const list = h('div', { class: 'stack' });
   const load = async () => {
@@ -272,6 +301,7 @@ async function openReport(id, onChange) {
       r.details ? h('p', { style: 'white-space:pre-wrap', text: r.details }) : null,
       r.excerpt ? h('div', { class: 'notice warn' }, h('b', { text: t('Цитата, приложенная автором жалобы:') }), h('div', { style: 'white-space:pre-wrap', text: r.excerpt }), h('div', { class: 'hint', text: t('Переписка зашифрована: администрация не может проверить подлинность цитаты. Это материал, который автор предоставил добровольно.') })) : h('div', { class: 'hint', text: t('Автор не приложил текст сообщений. Переписка зашифрована и недоступна администрации.') }),
       r.reportedId && can(S.me, 'users.view') ? h('button', { class: 'btn small sec', onclick: () => openUser(r.reportedId, reload) }, icon('user'), ' ', t('Профиль нарушителя')) : null);
+    if(r.linkedAccess) body.append(h('div',{class:'notice',text:t('Общая сеть или устройство. Владелец может вернуть доступ только автору апелляции, сохранив исходный бан.')}));
     if (r.category === 'appeal' && r.reporterId && can(S.me, 'users.view')) body.append(h('button', { class: 'btn small sec', onclick: () => openUser(r.reporterId, reload) }, icon('user'), ' ', t('Профиль автора')));
     if (sanctions.length) body.append(h('h3', { text: t('Наказания нарушителя') }), ...sanctions.map((s) => h('div', { class: 'hint', text: `${sanctionKind(s.kind)} · ${s.reason} · ${fmtDt(s.createdAt)}${s.revokedAt ? ' · ' + t('снято') : ''}` })));
     body.append(h('h3', { text: t('История') }), ...events.map((e) => h('div', { class: `ev ${e.kind === 'reply_internal' || e.kind === 'note' ? 'internal' : ''}` }, h('div', { class: 'hint', text: `${fmtDt(e.at)} · ${e.actor || '—'}${e.actorRole ? ' (' + roleLabel(e.actorRole) + ')' : ''} · ${evKind(e.kind)}` }), e.note ? h('div', { style: 'white-space:pre-wrap', text: e.note }) : null)));
@@ -299,8 +329,10 @@ async function openReport(id, onChange) {
       const status = sel(REPORT_STATUSES.map((s) => [s, reportStatus(s)]), r.status);
       const note = h('input', { maxlength: 500, placeholder: t('Решение / комментарий (увидит автор)') });
       const rev = h('input', { type: 'checkbox' });
+      rev.onchange=()=>{if(rev.checked) status.value='resolved';};
+      status.onchange=()=>{if(status.value!=='resolved') rev.checked=false;};
       ctl.append(h('h3', { text: t('Решение') }), h('div', { class: 'row', style: 'flex-wrap:wrap' }, status, note),
-        r.category === 'appeal' && r.sanctionId && can(S.me, 'users.sanction_revoke') ? h('label', { class: 'row' }, rev, h('span', { text: t('Удовлетворить: снять оспариваемое наказание') })) : null,
+        r.category === 'appeal' && r.sanctionId && (!r.linkedAccess||S.me.role==='owner') && can(S.me, 'users.sanction_revoke') ? h('label', { class: 'row' }, rev, h('span', { text: r.linkedAccess?t('Вернуть доступ автору'):t('Удовлетворить: снять оспариваемое наказание') })) : null,
         h('button', { class: 'btn small', onclick: act(async () => { await A.post(`/admin/reports/${id}/status`, { status: status.value, note: note.value, revoke: rev.checked }); }, t('Статус обновлён')) }, t('Сохранить решение')));
     }
     body.append(ctl);

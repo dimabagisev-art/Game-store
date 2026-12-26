@@ -1,7 +1,8 @@
 // Экраны: вход, регистрация, восстановление пароля, подтверждение email, восстановление ключей.
 import { h, clear, toast, icon } from './ui.js';
-import { t, getLang, setLang, LANGUAGES, getLocale } from './i18n.js';
+import { t, tr, getLang, setLang, LANGUAGES, getLocale } from './i18n.js';
 import * as A from './api.js';
+import {reportStatus} from './labels.js';
 import { S, prefs } from './state.js';
 import { importBackup } from './crypto.js';
 import { acceptLabel, acceptError, legalLinks } from './legal.js';
@@ -50,6 +51,25 @@ function turnstileBox(form) {
 }
 const turnstileToken = (form) => form.querySelector('[name="cf-turnstile-response"]')?.value || '';
 
+function phoneFields(){
+  const phone=h('input',{name:'phone',type:'tel',autocomplete:'tel',placeholder:'+380…'});
+  const sms=h('input',{name:'sms',inputmode:'numeric',maxlength:10,autocomplete:'one-time-code'});
+  const send=h('button',{class:'btn sec block',type:'button',text:t('Отправить SMS')});
+  const box=h('div',null,field(t('Телефон'),phone),send,field(t('Код из SMS'),sms));
+  const token=formToken();
+  send.onclick=async()=>{
+    send.disabled=true;
+    try{
+      const form=box.closest('form');
+      await A.post('/auth/phone-code',{phone:phone.value,ft:await token,turnstile:turnstileToken(form)});
+      toast(t('Код отправлен'));
+      sms.focus();
+    }catch(e){toast(e.message,{error:true});}
+    finally {send.disabled=false;window.turnstile?.reset();}
+  };
+  return box;
+}
+
 export function renderLogin(root, { onAuth, go, notice }) {
   let pow = null; // решённая CAPTCHA
   const totpRow = h('div', { class: 'hidden' }, field(t('Код из приложения-аутентификатора'), h('input', { name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 20 })), h('div', { class: 'hint', text: t('Можно ввести резервный код.') }));
@@ -66,10 +86,10 @@ export function renderLogin(root, { onAuth, go, notice }) {
     h('div', { class: 'links' }, h('a', { href: '/forgot', onclick: (e) => { e.preventDefault(); go('/forgot'); } }, t('Забыли пароль?')), h('a', { href: '/register', onclick: (e) => { e.preventDefault(); go('/register'); } }, t('Создать аккаунт'))));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const btn = form.querySelector('button'); btn.disabled = true;
+    const btn = form.querySelector('button[type=submit]'); btn.disabled = true;
     try {
       const d = Object.fromEntries(new FormData(form));
-      const r = await A.post('/auth/login', { login: d.login, password: d.password, homepage_url: d.homepage_url, turnstile: turnstileToken(form), code: d.code || undefined, powChallenge: pow?.challenge, powNonce: pow?.nonce });
+      const r = await A.post('/auth/login', { login: d.login, password: d.password, phone:d.phone, sms:d.sms, homepage_url: d.homepage_url, turnstile: turnstileToken(form), code: d.code || undefined, powChallenge: pow?.challenge, powNonce: pow?.nonce });
       await onAuth(r.user);
     } catch (err) {
       if (err.code === 'totp_required') {
@@ -82,11 +102,15 @@ export function renderLogin(root, { onAuth, go, notice }) {
         powBox.classList.remove('hidden'); powBox.textContent = t('Слишком много неудачных попыток. Выполняется проверка, что вы не робот…');
         try { pow = { challenge: err.data.pow.challenge, nonce: await solvePow(err.data.pow) }; powBox.classList.add('hidden'); btn.disabled = false; form.requestSubmit(); return; }
         catch { powBox.textContent = t('Не удалось выполнить проверку. Повторите попытку.'); }
+      } else if(err.code==='phone_required'){
+        if(!form.querySelector('[name=phone]')) totpRow.before(phoneFields());
+        form.querySelector('[name=phone]').focus();
       } else if (err.code === 'banned') {
-        renderBanned(root, { login: form.login.value, password: form.password.value, ban: err.data.ban, go });
+        form.reset();
+        renderBanned(root, {ban:err.data.ban,go});
       } else if (err.code === 'email_not_verified') form.querySelector('.formerr').append(err.message, ' ', h('a', { href: '#', onclick: (ev) => { ev.preventDefault(); resend(form.login.value); } }, t('Отправить письмо ещё раз')));
       else showErrors(form, err);
-    } finally { btn.disabled = false; }
+    } finally { btn.disabled = false; if(form.isConnected) window.turnstile?.reset(); }
   });
   async function resend(login) {
     try { await A.post('/auth/resend-verification', { email: login, ft: await formToken() }); toast(t('Если такой аккаунт есть, мы отправили письмо.')); } catch (e) { toast(e.message, { error: true }); }
@@ -103,6 +127,7 @@ export async function renderRegister(root, { onAuth, go }, init = {}) {
     field(t('Имя пользователя'), h('input', { name: 'username', autocomplete: 'username', required: true, maxlength: 24, placeholder: 'alice_01', value: init.username || '' })),
     field(t('Отображаемое имя'), h('input', { name: 'displayName', autocomplete: 'name', maxlength: 40, value: init.displayName || '' })),
     field('Email', h('input', { name: 'email', type: 'email', autocomplete: 'email', required: true, value: init.email || '' })),
+    S.config.phoneRequired?phoneFields():null,
     field(t('Пароль (не короче 10 символов)'), h('input', { name: 'password', type: 'password', autocomplete: 'new-password', required: true, minlength: 10 })),
     h('input', { class: 'hp', name: 'homepage_url', tabindex: -1, autocomplete: 'off', 'aria-hidden': 'true' }),
     turnstileBox(),
@@ -113,7 +138,7 @@ export async function renderRegister(root, { onAuth, go }, init = {}) {
     h('div', { class: 'links' }, h('a', { href: '/', onclick: (e) => { e.preventDefault(); go('/'); } }, t('У меня уже есть аккаунт'))));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const btn = form.querySelector('button'); btn.disabled = true;
+    const btn = form.querySelector('button[type=submit]'); btn.disabled = true;
     try {
       const d = Object.fromEntries(new FormData(form));
       if (!form.querySelector('[name=acceptTerms]').checked) { form.querySelector('.formerr').textContent = acceptError(); return; }
@@ -207,18 +232,29 @@ export function renderKeyRestore(root, { onDone, onLogout }) {
 }
 
 const fmtDt = (iso) => (iso ? new Date(iso).toLocaleString(getLocale()) : '');
-/** Экран заблокированного аккаунта: причина, срок и форма обжалования (логин и пароль подтверждают личность). */
-export function renderBanned(root, { login, password, ban, go }) {
-  const text = h('textarea', { name: 'text', rows: 4, maxlength: 1000, placeholder: t('Почему блокировка ошибочна? Опишите ситуацию (не короче 10 символов).') });
-  const err = h('div', { class: 'err', role: 'alert' });
-  const ok = h('div', { class: 'ok hidden' });
-  const send = h('button', { class: 'btn block', type: 'button', text: t('Отправить обращение'), onclick: async () => {
-    err.textContent = ''; send.disabled = true;
-    try { await A.post('/auth/appeal', { login, password, text: text.value }); ok.textContent = t('Обращение отправлено. Решение появится здесь после входа или придёт по почте.'); ok.classList.remove('hidden'); send.classList.add('hidden'); text.disabled = true; }
-    catch (e) { err.textContent = e.message; send.disabled = false; }
-  } });
-  clear(root).append(shell(t('Аккаунт заблокирован'), null,
-    h('div', { class: 'notice bad' }, ban?.reason ? t('Причина: {reason}', { reason: ban.reason }) : t('Причина не указана.'), h('br'), ban?.expiresAt ? t('Действует до: {date}', { date: fmtDt(ban.expiresAt) }) : t('Блокировка бессрочная.')),
-    h('p', { class: 'hint', text: t('Если вы считаете, что это ошибка, отправьте обращение — его рассмотрит модератор.') }),
-    text, err, ok, send, h('button', { class: 'btn ghost block', type: 'button', onclick: () => go('/') }, t('Назад ко входу'))));
+export function renderBanned(root,{ban,go}){
+  const prior=ban.appeal;
+  const active=prior && ['new','reviewing'].includes(prior.status);
+  const text=h('textarea',{name:'text',rows:4,maxlength:1000,placeholder:active?t('Приложите дополнительные сведения'):
+    t('Почему блокировка ошибочна? Опишите ситуацию (не короче 10 символов).')});
+  const err=h('div',{class:'err',role:'alert'});
+  const ok=h('div',{class:'ok',role:'status'});
+  const send=h('button',{class:'btn block',type:'button',text:active?t('Дополнить обращение'):t('Отправить обращение'),
+    onclick:async()=>{
+      err.textContent='';send.disabled=true;
+      try{
+        const r=await A.post('/auth/appeal',{ticket:ban.ticket,text:text.value,evidence:!!active,reportId:prior?.id});
+        ok.textContent=t('Материалы приняты. Для проверки статуса повторите вход.')+' №'+r.id;
+        send.remove();text.remove();
+      }catch(e){err.textContent=e.message;send.disabled=false;}
+    }});
+  clear(root).append(shell(ban.linked?t('Доступ ограничен'):t('Аккаунт заблокирован'),null,
+    h('div',{class:'notice bad'},t('Причина: {reason}',{reason:ban.linked?tr(ban.reason):ban.reason}),h('br'),
+      ban.expiresAt?t('Действует до: {date}',{date:fmtDt(ban.expiresAt)}):t('Блокировка бессрочная.')),
+    prior?h('section',{class:'stack'},h('b',{text:'№'+prior.id+' · '+reportStatus(prior.status)}),
+      h('small',{text:fmtDt(prior.updatedAt)}),
+      prior.events.map(e=>h('div',{class:'notice',text:(e.kind==='evidence'?t('Вы'):t('Модератор'))+' · '+fmtDt(e.created_at)+' — '+e.note})),
+      prior.note?h('div',{class:'notice',text:prior.note}):null):null,
+    h('p',{class:'hint',text:t('Опишите ситуацию. Не отправляйте пароли, ключи и коды подтверждения.')}),
+    text,err,ok,send,h('button',{class:'btn ghost block',type:'button',onclick:()=>go('/')},t('Назад ко входу'))));
 }

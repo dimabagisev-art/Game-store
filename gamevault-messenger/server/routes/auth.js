@@ -10,7 +10,10 @@ import { hashToken, newToken, requireAuth, USER_COLS } from '../auth.js';
 import { mailTemplates } from '../mailer.js';
 import { selfShape } from '../users.js';
 import { PERMS } from '../rbac.js';
-import { createReport } from './reports.js';
+import {createAppeals} from '../appeals.js';
+import {isStaff} from '../rbac.js';
+import {deviceTag,keysFor,linkedBan,rejectSignup,tag} from '../access.js';
+import {numberOf,verifyPhone} from '../phone.js';
 import { getSetting } from '../settings.js';
 import { deleteAccount } from '../accounts.js';
 
@@ -49,7 +52,29 @@ export function authRoutes(ctx) {
   // ---------- Устройства ----------
   const deviceCookie = `${cfg.session.cookieName}d`;
   const deviceOpts = { httpOnly: true, secure: cfg.isProd, sameSite: 'lax', path: '/', maxAge: 400 * DAY };
-  const devHash = (t) => crypto.createHash('sha256').update('dev:' + t).digest('hex');
+  const devHash=deviceTag;
+  const appeals=createAppeals(ctx);
+  const signals=req=>keysFor(cfg,req.ip,req.cookies);
+  let smsWindow=[];
+  r.post('/phone-code',limiter({windowMs:3600000,limit:4}),bot,ah(async(req,res)=>{
+    if(!cfg.phoneRequired) throw new HttpError(404,'Не найдено.');
+    if(await linkedBan(db,signals(req))) rejectSignup();
+    const phone=numberOf(req.body?.phone), hash=tag(cfg,'phone',phone),now=Date.now();
+    smsWindow=smsWindow.filter(r=>now-r.at<3600000);
+    const recent=smsWindow.filter(r=>r.hash===hash);
+    if(smsWindow.length>=40 || recent.length>=3 || now-(recent.at(-1)?.at||0)<120000)
+      throw new HttpError(429,'Слишком много запросов. Попробуйте позже.');
+    smsWindow.push({hash,at:now});
+    await verifyPhone(cfg,phone);
+    res.json({ok:true});
+  }));
+  async function phoneFor(req){
+    const phone=numberOf(req.body.phone);
+    const verified=await verifyPhone(cfg,phone,req.body.sms||'');
+    if(await linkedBan(db,{phone:verified})) rejectSignup();
+    if(await db.get('SELECT id FROM users WHERE verified_phone_tag=?',[verified])) throw bad('Этот номер уже используется.');
+    return verified;
+  }
   const uaLabel = (ua) => {
     const s = String(ua || '');
     const br = /Edg\//.test(s) ? 'Edge' : /OPR\//.test(s) ? 'Opera' : /Firefox\//.test(s) ? 'Firefox' : /Chrome\//.test(s) ? 'Chrome' : /Safari\//.test(s) ? 'Safari' : 'Browser';
@@ -130,6 +155,7 @@ export function authRoutes(ctx) {
     ah(async (req, res) => {
       if ((await getSetting(db, 'registration_enabled')) !== '1') throw new HttpError(403, 'Регистрация временно закрыта администратором.');
       const b = req.body || {};
+      if(await linkedBan(db,signals(req))) rejectSignup();
       const name = v.username(b.username);
       const display = v.displayName(b.displayName || b.username);
       const mail = v.email(b.email);
@@ -150,12 +176,13 @@ export function authRoutes(ctx) {
         throw new HttpError(409, 'Аккаунт с таким email уже существует.', 'email');
       }
 
+      const phone=cfg.phoneRequired?await phoneFor(req):null;
       let id;
       try {
         const row = await db.get(
-          `INSERT INTO users (email, username, username_lc, display_name, password_hash, role, status, created_at, last_seen_at, lang)
-           VALUES (?, ?, ?, ?, ?, 'user', ?, ?, ?, ?) RETURNING id`,
-          [mail, name, name.toLowerCase(), display, hash, cfg.requireEmailVerification ? 'pending' : 'active', nowIso(), nowIso(), lang]
+          `INSERT INTO users (email, username, username_lc, display_name, password_hash, role, status, created_at, last_seen_at, lang, verified_phone_tag)
+           VALUES (?, ?, ?, ?, ?, 'user', ?, ?, ?, ?, ?) RETURNING id`,
+          [mail, name, name.toLowerCase(), display, hash, cfg.requireEmailVerification ? 'pending' : 'active', nowIso(), nowIso(), lang,phone]
         );
         id = row.id;
       } catch (e) {
@@ -219,7 +246,7 @@ export function authRoutes(ctx) {
         throw new HttpError(403, 'Слишком много неудачных попыток. Пройдите проверку.', undefined, 'captcha_required', { pow: issuePow(cfg) });
       }
 
-      const user = await db.get(`SELECT id, password_hash, status, totp_enabled, totp_secret, totp_last_step FROM users WHERE (email = ? OR username_lc = ?) AND status != 'deleted'`, [id, id]);
+      const user = await db.get(`SELECT id, role,verified_phone_tag,password_hash, status, totp_enabled, totp_secret, totp_last_step FROM users WHERE (email = ? OR username_lc = ?) AND status != 'deleted'`, [id, id]);
       const ok = await bcrypt.compare(password, user?.password_hash || DUMMY_HASH);
       if (!user || !ok) {
         lockout.fail(key);
@@ -238,12 +265,9 @@ export function authRoutes(ctx) {
         throw e;
       }
       if (user.status !== 'active') throw new HttpError(403, 'Аккаунт заблокирован. Обратитесь к администрации.');
-      // Бан проверяется при каждом входе: пароль верен, но войти нельзя. Причина и срок показываются пользователю.
-      const lim = await sanctions.active(user.id);
-      if (lim.ban) {
-        await audit({ actor: user.id, event: 'login_blocked_ban', ip: req.ip });
-        throw new HttpError(403, 'Аккаунт заблокирован.', undefined, 'banned', { ban: { reason: lim.ban.reason, expiresAt: lim.ban.expires_at } });
-      }
+      const restriction=await appeals.restriction(req,user);
+      const bind=cfg.phoneRequired && !restriction && !user.verified_phone_tag && !isStaff(user.role);
+      if(bind && !req.body.sms) throw new HttpError(401,'Подтвердите номер телефона.',undefined,'phone_required');
       // Двухфакторная аутентификация: пароль верен, но без кода из приложения (или резервного кода) не пускаем
       if (user.totp_enabled) {
         const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
@@ -268,6 +292,12 @@ export function authRoutes(ctx) {
         }
       }
       lockout.reset(key);
+      if(restriction) return appeals.blocked(req,user,restriction);
+      if(bind){
+        const verified=await phoneFor(req);
+        const result=await db.run('UPDATE users SET verified_phone_tag=? WHERE id=? AND verified_phone_tag IS NULL',[verified,user.id]);
+        if(!result.changes) throw bad('Повторите вход для отправки обращения.');
+      }
       await db.run('UPDATE users SET last_seen_at = ? WHERE id = ?', [nowIso(), user.id]);
       await sessions.create(req, res, user.id);
       await trackDevice(req, res, user.id);
@@ -278,29 +308,21 @@ export function authRoutes(ctx) {
 
   /** Обжалование блокировки аккаунта: войти нельзя, поэтому личность подтверждается логином и паролем. */
   r.post(
-    '/appeal',
-    loginLimit,
-    botNoToken,
-    ah(async (req, res) => {
-      const { login, password } = req.body || {};
-      if (typeof login !== 'string' || typeof password !== 'string' || !login || !password || login.length > 254 || password.length > 200) {
+    '/appeal',limiter({windowMs:600000,limit:12}),
+    (req,res,next)=>typeof req.body?.ticket==='string'?next():botNoToken(req,res,next),
+    ah(async(req,res)=>{
+      const text=v.text(req.body?.text,'Текст обращения',{min:10,max:1000,field:'text'});
+      if(typeof req.body?.ticket==='string') return res.status(201).json(await appeals.submit(req,text));
+      // Compatibility with earlier clients without 2FA.
+      const {login,password}=req.body;
+      if(typeof login!=='string'||!login||login.length>254||typeof password!=='string'||!password||password.length>200)
         throw bad('Введите логин и пароль.');
-      }
-      const text = v.text(req.body?.text, 'Текст обращения', { min: 10, max: 1000, field: 'text' });
-      const id = login.trim().toLowerCase();
-      const key = `${id}|${req.ip}`;
-      const wait = lockout.check(key);
-      if (wait) throw new HttpError(429, `Слишком много неудачных попыток. Повторите через ${wait} мин.`);
-      const user = await db.get(`SELECT id, password_hash FROM users WHERE (email = ? OR username_lc = ?) AND status != 'deleted'`, [id, id]);
-      const ok = await bcrypt.compare(password, user?.password_hash || DUMMY_HASH);
-      if (!user || !ok) { lockout.fail(key); throw new HttpError(401, 'Неверный логин или пароль.'); }
-      const lim = await sanctions.active(user.id);
-      if (!lim.ban) throw bad('Ваш аккаунт не заблокирован.');
-      const dup = await db.get(`SELECT id FROM reports WHERE reporter_id = ? AND category = 'appeal' AND status IN ('new', 'reviewing')`, [user.id]);
-      if (dup) throw new HttpError(409, 'Ваша апелляция уже рассматривается.');
-      const rid = await createReport(db, { reporterId: user.id, reportedId: user.id, category: 'appeal', details: text, sanctionId: lim.ban.id });
-      await audit({ actor: user.id, event: 'appeal_created', target: rid, ip: req.ip });
-      res.status(201).json({ ok: true });
+      const id=login.trim().toLowerCase(),key=id+'|'+req.ip;
+      if(lockout.check(key)) throw new HttpError(429,'Слишком много запросов. Попробуйте позже.');
+      const user=await db.get("SELECT id,role,verified_phone_tag,password_hash,totp_enabled FROM users WHERE (email=? OR username_lc=?) AND status='active'",[id,id]);
+      const ok=await bcrypt.compare(password,user?.password_hash||DUMMY_HASH);
+      if(!ok||!user||user.totp_enabled){lockout.fail(key);throw new HttpError(401,'Неверный логин или пароль.');}
+      res.status(201).json(await appeals.submit(req,text,user));
     })
   );
 

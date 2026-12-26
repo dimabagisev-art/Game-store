@@ -70,6 +70,10 @@ export async function mountControl(app,ctx,dir) {
       try { info=JSON.parse(meta)||{}; } catch {}
       return {at:created_at,action:event==='control_open'?'open':allowedModes.includes(info.mode)?info.mode:'policy'};
     });
+    const restored=await db.all("SELECT updated_at FROM settings WHERE key LIKE 'ops_control_restored_%' AND value='open' ORDER BY updated_at DESC LIMIT 5");
+    history.push(...restored.map(r=>({at:r.updated_at,action:'restored'})));
+    history.sort((a,b)=>b.at.localeCompare(a.at));
+    history.splice(5);
     const row=await db.get('SELECT COUNT(*) AS n FROM recovery_codes WHERE user_id=? AND used_at IS NULL',[u.id]);
     res.json({mode:s.mode,policy:s.policy,sensitivity:s.sensitivity,revision:s.revision,totp:!!u.totp_enabled,
       remaining:Number(row.n),history});
