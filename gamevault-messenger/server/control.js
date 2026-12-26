@@ -10,7 +10,7 @@ import { csrfGuard, limiter } from './security.js';
 
 export const state = db => db.get('SELECT * FROM site_control WHERE id=1');
 export const locked = async db => (await state(db))?.mode !== 'open';
-const denied = () => new HttpError(403,'Проверьте пароль, новый код 2FA и резервный ключ при смене устройства или сети.');
+const denied = () => new HttpError(403,'Проверьте пароль, новый код 2FA и ключ закрытия сайта.');
 
 // Keep both the deadline and the origin used to charge thinking time in sync.
 async function restoreClocks(tx, since) {
@@ -57,8 +57,7 @@ export async function mountControl(app,ctx,dir) {
     const s=await state(db);
     if(s.mode!=='open') {
       // Only the browser that closed the site gets context about its own network.
-      const trusted=equal(hashToken(String(req.cookies[cookie]||'')),s.device_hash);
-      const keyRequired=!trusted || s.network_hash!==digest(req.ip) || s.agent_hash!==digest(req.get('user-agent'));
+      const keyRequired=true;
       return res.json({mode:s.mode,revision:s.revision,keyRequired});
     }
     const u=await sessions.userFromToken(req.cookies[sessions.cookieName]);
@@ -115,7 +114,7 @@ export async function mountControl(app,ctx,dir) {
       ipChanged:s.network_hash ? network!==s.network_hash : !!previous && previous.ip!==req.ip,
       agentChanged:!!s.agent_hash && s.agent_hash!==agent,
       deviceChanged:!!s.device_hash && !equal(hashToken(String(req.cookies[cookie]||'')),s.device_hash)};
-    if(s.mode!=='open' && (fallback || Object.values(risk).some(Boolean)) &&
+    if(s.mode!=='open' &&
        !equal(hashToken(cleanKey(req.body.key)),s.recovery_hash)) return fail('key_required');
     return {risk,network,agent,fallback,async consume(tx){
       // The second factor and the state change commit or roll back together.
